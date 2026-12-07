@@ -8,9 +8,6 @@ import (
 	"time"
 
 	"github.com/docker/compose/v2/pkg/progress"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/cmd/uc/caddy"
-	"github.com/psviderski/uncloud/cmd/uc/dns"
 	"github.com/psviderski/uncloud/internal/cli"
 	"github.com/psviderski/uncloud/internal/cli/config"
 	"github.com/psviderski/uncloud/internal/cli/tui"
@@ -22,11 +19,9 @@ import (
 
 type initOptions struct {
 	context     string
-	dnsEndpoint string
 	name        string
 	network     string
 	noCaddy     bool
-	noDNS       bool
 	noInstall   bool
 	publicIP    string
 	sshKey      string
@@ -60,9 +55,8 @@ Connection methods:
   # Initialise with a non-root user and custom SSH port and key.
   uc machine init ubuntu@<your-server-ip>:2222 -i ~/.ssh/mykey
 
-  # Initialise without Caddy (no reverse proxy) and without an automatically managed domain name (xxxxxx.uncld.dev).
-  # You can deploy Caddy with 'uc caddy deploy' and reserve a domain with 'uc dns reserve' later.
-  uc machine init root@<your-server-ip> --no-caddy --no-dns`,
+  # Initialise without the Caddy reverse proxy. Deploy it later with 'uc caddy deploy'.
+  uc machine init root@<your-server-ip> --no-caddy`,
 		// TODO: support initialising a cluster on the local machine.
 		Args: cobra.MaximumNArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
@@ -103,8 +97,6 @@ Connection methods:
 		&opts.context, "context", "c", cli.DefaultContextName,
 		"Name of the new context to be created in the Uncloud config to manage the cluster.",
 	)
-	cmd.Flags().StringVar(&opts.dnsEndpoint, "dns-endpoint", dns.DefaultUncloudDNSAPIEndpoint,
-		"API endpoint for the Uncloud DNS service.")
 	cmd.Flags().StringVarP(
 		&opts.name, "name", "n", "",
 		"Assign a name to the machine. (default is the machine's hostname)",
@@ -116,10 +108,6 @@ Connection methods:
 	cmd.Flags().BoolVar(
 		&opts.noCaddy, "no-caddy", false,
 		"Don't deploy Caddy reverse proxy service to the machine. You can deploy it later with 'uc caddy deploy'.",
-	)
-	cmd.Flags().BoolVar(
-		&opts.noDNS, "no-dns", false,
-		"Don't reserve a cluster domain in Uncloud DNS. You can reserve it later with 'uc dns reserve'.",
 	)
 	cmd.Flags().BoolVar(
 		&opts.noInstall, "no-install", false,
@@ -228,7 +216,7 @@ func initCluster(ctx context.Context, uncli *cli.CLI, remoteMachine *cli.RemoteM
 	defer clusterClient.Close()
 
 	// Since the cluster API needs a few moments to become ready after cluster initialisation,
-	// we keep the user informed during this wait. We wait here even if no Caddy or DNS is requested
+	// we keep the user informed during this wait. We wait here even if no Caddy is requested
 	// as the cluster needs to be ready so that commands such as 'uc machine ls' work immediately after init.
 	err = tui.RunSpinner(ctx, "Waiting for the cluster to be ready...", func(ctx context.Context) error {
 		return clusterClient.WaitClusterReady(ctx, 1*time.Minute)
@@ -238,19 +226,11 @@ func initCluster(ctx context.Context, uncli *cli.CLI, remoteMachine *cli.RemoteM
 	}
 	fmt.Println("Cluster is ready.")
 
-	if opts.noCaddy && opts.noDNS {
+	if opts.noCaddy {
 		return nil
 	}
 
 	fmt.Println()
-
-	if !opts.noDNS {
-		domain, err := clusterClient.ReserveDomain(ctx, &pb.ReserveDomainRequest{Endpoint: opts.dnsEndpoint})
-		if err != nil {
-			return fmt.Errorf("reserve cluster domain in Uncloud DNS: %w", err)
-		}
-		fmt.Printf("Reserved cluster domain: %s\n", domain.Name)
-	}
 
 	if !opts.noCaddy {
 		d, err := clusterClient.Caddy.NewDeployment(ctx, client.CaddyDeploymentOptions{})
@@ -268,8 +248,6 @@ func initCluster(ctx context.Context, uncli *cli.CLI, remoteMachine *cli.RemoteM
 			return err
 		}
 
-		fmt.Println()
-		return caddy.UpdateDomainRecords(ctx, clusterClient, uncli.ProgressOut())
 	}
 
 	return nil

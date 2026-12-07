@@ -12,7 +12,6 @@ import (
 	"github.com/psviderski/uncloud/cmd/uc/caddy"
 	cmdcontext "github.com/psviderski/uncloud/cmd/uc/context"
 	"github.com/psviderski/uncloud/cmd/uc/dns"
-	"github.com/psviderski/uncloud/cmd/uc/hub"
 	"github.com/psviderski/uncloud/cmd/uc/image"
 	cmdmachine "github.com/psviderski/uncloud/cmd/uc/machine"
 	"github.com/psviderski/uncloud/cmd/uc/service"
@@ -126,8 +125,6 @@ func main() {
 			fmt.Fprintln(c.OutOrStdout())
 			fmt.Fprintf(c.OutOrStdout(), "Learn more about Uncloud:       %s\n",
 				tui.URLStyle.Render(version.DocsURL))
-			fmt.Fprintf(c.OutOrStdout(), "Join our Discord community:     %s\n",
-				tui.URLStyle.Render(version.DiscordURL))
 		}
 	})
 
@@ -139,14 +136,12 @@ func main() {
 	cmd.AddCommand(
 		NewBuildCommand(),
 		NewDeployCommand(),
-		NewDocsCommand(),
 		NewImagesCommand(),
 		NewPsCommand(),
 		NewProxyCommand(),
 		caddy.NewRootCommand(),
 		cmdcontext.NewRootCommand(),
 		dns.NewRootCommand(),
-		hub.NewRootCommand(),
 		image.NewRootCommand(),
 		cmdmachine.NewRootCommand(),
 		service.NewRootCommand(),

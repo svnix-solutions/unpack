@@ -10,9 +10,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/docker/cli/cli/streams"
 	"github.com/docker/compose/v2/pkg/progress"
-	"github.com/psviderski/uncloud/api/pb"
 	"github.com/psviderski/uncloud/internal/cli"
 	"github.com/psviderski/uncloud/internal/cli/completion"
 	"github.com/psviderski/uncloud/internal/cli/tui"
@@ -277,7 +275,7 @@ func runDeploy(ctx context.Context, uncli *cli.CLI, opts deployOptions) error {
 	}
 
 	fmt.Println()
-	return UpdateDomainRecords(ctx, clusterClient, uncli.ProgressOut())
+	return nil
 }
 
 // resolveDeploymentOptions returns the deployment options for the flags and the current service spec, which is zero if
@@ -370,56 +368,4 @@ func printCaddyConfig(title, config string) {
 
 	lipgloss.Println(tui.Faint.Render(title))
 	fmt.Println(config)
-}
-
-func UpdateDomainRecords(ctx context.Context, clusterClient *client.Client, progressOut *streams.Out) error {
-	domain, err := clusterClient.GetDomain(ctx)
-	if err != nil {
-		if errors.Is(err, api.ErrNotFound) {
-			fmt.Println("Skipping DNS records update as no cluster domain is reserved (see 'uc dns').")
-			return nil
-		}
-		return fmt.Errorf("get cluster domain: %w", err)
-	}
-	if !domain.Reserved {
-		fmt.Printf("Skipping DNS records update as cluster domain '%s' is managed externally.\n", domain.Name)
-		return nil
-	}
-
-	fmt.Println("Updating cluster domain records in Uncloud DNS to point to machines running caddy service...")
-	// TODO: split the method into two: one to get the records and one to update them to ask for update confirmation.
-
-	var records []*pb.DNSRecord
-	err = progress.RunWithTitle(ctx, func(ctx context.Context) error {
-		var err error
-		records, err = clusterClient.CreateIngressRecords(ctx, client.CaddyServiceName)
-		return err
-	}, progressOut, "Verifying internet access to caddy service")
-	if err != nil {
-		if errors.Is(err, client.ErrNoReachableMachines) {
-			fmt.Println()
-			fmt.Printf("DNS records for domain '%s' could not be updated as there are no internet-reachable "+
-				"machines running caddy containers.\n", domain.Name)
-			fmt.Println()
-			fmt.Println("Possible solutions:")
-			fmt.Println("- Ensure your machines have public IP addresses")
-			fmt.Println("- Use --public-ip flag when adding machines to override the automatically detected IPs")
-			fmt.Println("- Check firewall settings on your machines")
-			fmt.Println("- Configure port forwarding if behind NAT")
-			fmt.Println("- Retry Caddy deployment with 'uc caddy deploy' after resolving connectivity issues")
-			fmt.Println()
-			fmt.Println("Your services won't be accessible from the internet until at least one machine " +
-				"becomes reachable. If you aren't planning to expose any services publicly, you can release " +
-				"the domain by running 'uc dns release'.")
-		}
-		return fmt.Errorf("failed to update DNS records pointing to caddy service: %w", err)
-	}
-
-	fmt.Println()
-	fmt.Println("DNS records updated to use only the internet-reachable machines running caddy service:")
-	for _, r := range records {
-		fmt.Printf("  %s  %s → %s\n", r.Name, r.Type, strings.Join(r.Values, ", "))
-	}
-
-	return nil
 }
