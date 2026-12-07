@@ -22,7 +22,7 @@ func ListRoutableIPs() ([]netip.Addr, error) {
 	var routable []netip.Addr
 	for _, iface := range interfaces {
 		if iface.Name == WireGuardInterfaceName || strings.HasPrefix(iface.Name, "docker") {
-			// Skip the Uncloud WireGuard and Docker interfaces.
+			// Skip the Unpack WireGuard and Docker interfaces.
 			continue
 		}
 		// Docker bridge name doesn't seem to be documented but this is the source code where it is generated:
@@ -33,7 +33,7 @@ func ListRoutableIPs() ([]netip.Addr, error) {
 		}
 		if iface.Name == "tailscale0" || iface.Name == "wt0" {
 			// Skip Tailscale and NetBird (wt0) interfaces as we don't want double-tunneling. Also, MTU=1280 on
-			// tailscale0 and wt0 is too small for tunneling IPv6 used for uncloud management traffic.
+			// tailscale0 and wt0 is too small for tunneling IPv6 used for unpack management traffic.
 			// See Discord thread: https://discord.com/channels/1371726032104587335/1477823130670993408
 			continue
 		}

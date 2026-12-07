@@ -7,10 +7,10 @@ import (
 	"os"
 
 	"github.com/docker/cli/cli/streams"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/docker"
-	"github.com/psviderski/uncloud/pkg/api"
-	distlockgrpc "github.com/psviderski/uncloud/pkg/distlock/grpc"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/docker"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	distlockgrpc "github.com/svnix-solutions/unpack/pkg/distlock/grpc"
 	"golang.org/x/net/proxy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -27,7 +27,7 @@ type Client struct {
 	pb.ClusterClient
 	// Caddy provides Caddy configuration, deployment, and certificate storage operations.
 	Caddy *CaddyClient
-	// Docker is a namespaced client for the Docker service to distinguish Uncloud-specific service container operations
+	// Docker is a namespaced client for the Docker service to distinguish Unpack-specific service container operations
 	// from generic Docker operations.
 	Docker *docker.Client
 	leases distlockgrpc.LeaseClient

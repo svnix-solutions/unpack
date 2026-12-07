@@ -3,8 +3,8 @@ package proxy
 import (
 	"fmt"
 
-	"github.com/psviderski/uncloud/api/pb"
 	"github.com/siderolabs/grpc-proxy/proxy"
+	"github.com/svnix-solutions/unpack/api/pb"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"

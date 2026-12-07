@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy"
-	"github.com/psviderski/uncloud/pkg/client/operation"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy"
+	"github.com/svnix-solutions/unpack/pkg/client/operation"
 )
 
 // Plan holds the compose-level deployment plan with volume and service operations.

@@ -13,25 +13,25 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	dnetwork "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/libnetwork/iptables"
-	"github.com/psviderski/uncloud/internal/machine/dns"
-	"github.com/psviderski/uncloud/internal/machine/firewall"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/machine/dns"
+	"github.com/svnix-solutions/unpack/internal/machine/firewall"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // driverMTUOption is the Docker bridge network option that sets the MTU on the bridge and on each container's
 // interface attached to the network. It is immutable, so changing it requires recreating the network.
 const driverMTUOption = "com.docker.network.driver.mtu"
 
-// EnsureUncloudNetwork creates the Docker bridge network NetworkName with the provided machine subnet and MTU
+// EnsureUnpackNetwork creates the Docker bridge network NetworkName with the provided machine subnet and MTU
 // if it doesn't exist. The subnet and MTU are immutable Docker network options, so if the existing network has
 // a different subnet it is removed and recreated. If it has a different MTU, it is recreated only when no
 // containers are attached (otherwise the change is deferred with a warning to avoid disrupting running services).
 // It also configures iptables to allow container access from the WireGuard network.
-func (c *Controller) EnsureUncloudNetwork(
+func (c *Controller) EnsureUnpackNetwork(
 	ctx context.Context, subnet netip.Prefix, mtu int, dnsServer netip.Addr,
 ) error {
-	// Ensure the Docker network 'uncloud' is created with the correct subnet and MTU.
+	// Ensure the Docker network 'unpack' is created with the correct subnet and MTU.
 	needsCreation := false
 	mtuStr := strconv.Itoa(mtu)
 	nw, err := c.client.NetworkInspect(ctx, NetworkName, dnetwork.InspectOptions{})
@@ -63,7 +63,7 @@ func (c *Controller) EnsureUncloudNetwork(
 		} else {
 			slog.Warn("New WireGuard MTU can't be applied to the Docker network because it must be recreated but "+
 				"it's in use by the running service containers. You can either remove all service containers on the "+
-				"machine and restart the daemon (uncloud.service). Or disconnect them from the network "+
+				"machine and restart the daemon (unpack.service). Or disconnect them from the network "+
 				"(docker network disconnect), restart the daemon, and reconnect them back (docker network connect) "+
 				"without removing them.",
 				"name", NetworkName, "current_mtu", nw.Options[driverMTUOption], "desired_mtu", mtu,
@@ -121,10 +121,10 @@ func (c *Controller) EnsureUncloudNetwork(
 	return nil
 }
 
-// configureIptables configures iptables rules for the uncloud Docker network.
+// configureIptables configures iptables rules for the unpack Docker network.
 func configureIptables(bridgeName string, subnet netip.Prefix, dnsServer netip.Addr) error {
 	ipt := iptables.GetIptable(iptables.IPv4)
-	// Allow traffic from other machines and their containers through the WG mesh to the Uncloud containers
+	// Allow traffic from other machines and their containers through the WG mesh to the Unpack containers
 	// on the machine.
 	wgRule := []string{
 		"--in-interface", network.WireGuardInterfaceName,
@@ -135,7 +135,7 @@ func configureIptables(bridgeName string, subnet netip.Prefix, dnsServer netip.A
 		return fmt.Errorf("insert iptables rule: %w", err)
 	}
 
-	// Allow DNS queries from Uncloud containers to the embedded DNS server.
+	// Allow DNS queries from Unpack containers to the embedded DNS server.
 	for _, proto := range []string{"udp", "tcp"} {
 		dnsRule := []string{
 			"--in-interface", bridgeName,
@@ -144,12 +144,12 @@ func configureIptables(bridgeName string, subnet netip.Prefix, dnsServer netip.A
 			"--dport", strconv.Itoa(dns.Port),
 			"-j", "ACCEPT",
 		}
-		if err := ipt.ProgramRule(iptables.Filter, firewall.UncloudInputChain, iptables.Insert, dnsRule); err != nil {
+		if err := ipt.ProgramRule(iptables.Filter, firewall.UnpackInputChain, iptables.Insert, dnsRule); err != nil {
 			return fmt.Errorf("insert iptables rule: %w", err)
 		}
 	}
 
-	// Skip masquerading for the container traffic going from the uncloud Docker network through the WG mesh.
+	// Skip masquerading for the container traffic going from the unpack Docker network through the WG mesh.
 	// https://uncloud.run/blog/connect-docker-containers-across-hosts-wireguard#step-3-configure-ip-routing
 	skipMasqueradeRule := []string{
 		"--src", subnet.String(),
@@ -168,7 +168,7 @@ func configureIptables(bridgeName string, subnet netip.Prefix, dnsServer netip.A
 	return nil
 }
 
-// cleanupIptables deletes the iptables rules for the uncloud Docker network.
+// cleanupIptables deletes the iptables rules for the unpack Docker network.
 func cleanupIptables(bridgeName string, subnet netip.Prefix) error {
 	ipt := iptables.GetIptable(iptables.IPv4)
 	// Delete the rule allowing traffic from the WireGuard network to the Docker bridge.
@@ -181,7 +181,7 @@ func cleanupIptables(bridgeName string, subnet netip.Prefix) error {
 		return fmt.Errorf("delete iptables rule: %w", err)
 	}
 
-	// Delete the rule that skips masquerading for the container traffic going from the uncloud Docker network
+	// Delete the rule that skips masquerading for the container traffic going from the unpack Docker network
 	// through the WG mesh.
 	skipMasqueradeRule := []string{
 		"--src", subnet.String(),
@@ -192,17 +192,17 @@ func cleanupIptables(bridgeName string, subnet netip.Prefix) error {
 		return fmt.Errorf("delete iptables rule: %w", err)
 	}
 
-	// Rules in uncloud-owned chains will be automatically cleaned up by the machine cleanup.
+	// Rules in unpack-owned chains will be automatically cleaned up by the machine cleanup.
 
 	return nil
 }
 
-// Cleanup removes all uncloud-managed containers and the uncloud Docker network.
+// Cleanup removes all unpack-managed containers and the unpack Docker network.
 func (c *Controller) Cleanup() error {
 	ctx := context.Background()
 	var errs []error
 
-	// Remove uncloud-managed Docker containers.
+	// Remove unpack-managed Docker containers.
 	containers, err := c.client.ContainerList(ctx, dockercontainer.ListOptions{
 		All: true, // Include stopped containers.
 		Filters: filters.NewArgs(
@@ -210,9 +210,9 @@ func (c *Controller) Cleanup() error {
 		),
 	})
 	if err != nil {
-		errs = append(errs, fmt.Errorf("list uncloud-managed Docker containers: %w", err))
+		errs = append(errs, fmt.Errorf("list unpack-managed Docker containers: %w", err))
 	} else if len(containers) > 0 {
-		slog.Info("Removing uncloud-managed Docker containers.", "count", len(containers))
+		slog.Info("Removing unpack-managed Docker containers.", "count", len(containers))
 		removed := 0
 
 		for _, ctr := range containers {
@@ -231,10 +231,10 @@ func (c *Controller) Cleanup() error {
 				errs = append(errs, fmt.Errorf("remove container '%s': %w", ctr.ID, err))
 			}
 		}
-		slog.Info("Removed uncloud-managed Docker containers.", "count", removed)
+		slog.Info("Removed unpack-managed Docker containers.", "count", removed)
 	}
 
-	// Remove the uncloud Docker network and related iptables rules.
+	// Remove the unpack Docker network and related iptables rules.
 	nw, err := c.client.NetworkInspect(ctx, NetworkName, dnetwork.InspectOptions{})
 	if err == nil {
 		bridgeName := "br-" + nw.ID[:12]

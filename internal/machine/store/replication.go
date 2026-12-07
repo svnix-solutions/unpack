@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/psviderski/uncloud/internal/corrosion"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // ErrInvalidStoreVersion indicates an invalid actor UUID in a store version vector.

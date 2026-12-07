@@ -9,10 +9,10 @@ import (
 
 	"github.com/coreos/go-systemd/activation"
 	systemd "github.com/coreos/go-systemd/daemon"
-	"github.com/psviderski/uncloud/internal/machine"
+	"github.com/svnix-solutions/unpack/internal/machine"
 )
 
-const systemdSocketUnit = "uncloud.socket"
+const systemdSocketUnit = "unpack.socket"
 
 type Daemon struct {
 	machine *machine.Machine

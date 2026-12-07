@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 type ContainerSpecStatus string

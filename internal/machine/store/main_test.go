@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/psviderski/uncloud/internal/corrosion/corrotest"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/corrosion/corrotest"
 )
 
 // corro is the Corrosion instance running in Docker that all tests in this package share.

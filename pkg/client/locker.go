@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/distlock"
-	distlockgrpc "github.com/psviderski/uncloud/pkg/distlock/grpc"
+	"github.com/svnix-solutions/unpack/pkg/distlock"
+	distlockgrpc "github.com/svnix-solutions/unpack/pkg/distlock/grpc"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 

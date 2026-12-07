@@ -93,7 +93,7 @@ func ThemeConfirmDanger() huh.Theme {
 
 // IsTerminalAvailable reports whether the control terminal (TTY) is available so an interactive TUI can run.
 func IsTerminalAvailable() bool {
-	// Bubbletea interactive programs read keyboard input from stdin and render to stdout (default) or stderr (uncloud),
+	// Bubbletea interactive programs read keyboard input from stdin and render to stdout (default) or stderr (unpack),
 	// so both must be terminals. In particular, bubbletea falls back to opening /dev/tty when stdin is not a terminal,
 	// which fails when there is no controlling terminal. See https://github.com/psviderski/uncloud/issues/386
 	return IsStdinTerminal() && IsStderrTerminal()

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/psviderski/uncloud/api/pb"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 // MachineTarget represents a resolved machine target.

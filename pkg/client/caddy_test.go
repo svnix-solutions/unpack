@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	"github.com/distribution/reference"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestLatestCaddyImage(t *testing.T) {
@@ -43,10 +43,10 @@ func TestLatestCaddyTag(t *testing.T) {
 	}
 }
 
-func TestDefaultCaddyConfig_UsesUncloudStorage(t *testing.T) {
+func TestDefaultCaddyConfig_UsesUnpackStorage(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, CaddyStorageUncloud, CaddyStorageModule(DefaultCaddyConfig))
+	assert.Equal(t, CaddyStorageUnpack, CaddyStorageModule(DefaultCaddyConfig))
 }
 
 func TestCaddyStorageModule(t *testing.T) {
@@ -59,9 +59,9 @@ func TestCaddyStorageModule(t *testing.T) {
 	}{
 		{name: "empty config", want: CaddyStorageFileSystem},
 		{name: "no storage option", config: "{\n\tdebug\n}", want: CaddyStorageFileSystem},
-		{name: "uncloud", config: "{\n\tstorage uncloud\n}", want: CaddyStorageUncloud},
-		{name: "uncloud with options", config: "{\n\tstorage uncloud {\n\t\tfoo bar\n\t}\n}", want: CaddyStorageUncloud},
-		{name: "spaces around", config: "{\n    storage   uncloud  \n}", want: CaddyStorageUncloud},
+		{name: "unpack", config: "{\n\tstorage uncloud\n}", want: CaddyStorageUnpack},
+		{name: "unpack with options", config: "{\n\tstorage uncloud {\n\t\tfoo bar\n\t}\n}", want: CaddyStorageUnpack},
+		{name: "spaces around", config: "{\n    storage   uncloud  \n}", want: CaddyStorageUnpack},
 		{name: "other module", config: "{\n\tstorage redis\n}", want: "redis"},
 		{name: "explicit file system", config: "{\n\tstorage file_system /data\n}", want: CaddyStorageFileSystem},
 		{name: "commented out", config: "{\n\t# storage uncloud\n}", want: CaddyStorageFileSystem},
@@ -193,12 +193,12 @@ func TestValidateCaddyImageStorage(t *testing.T) {
 		config  string
 		wantErr bool
 	}{
-		{name: "official image with uncloud storage", image: "caddy:2.11.4", config: storageConfig, wantErr: true},
+		{name: "official image with unpack storage", image: "caddy:2.11.4", config: storageConfig, wantErr: true},
 		{name: "official image with registry", image: "docker.io/library/caddy:2", config: storageConfig, wantErr: true},
 		{name: "official image without config", image: "caddy:2.11.4"},
 		{name: "official image with other config", image: "caddy:2.11.4", config: "{\n\tdebug\n}"},
-		{name: "default image with uncloud storage", image: CaddyImage + ":0.1.3", config: storageConfig},
-		{name: "custom image with uncloud storage", image: "example.com/caddy:1", config: storageConfig},
+		{name: "default image with unpack storage", image: CaddyImage + ":0.1.3", config: storageConfig},
+		{name: "custom image with unpack storage", image: "example.com/caddy:1", config: storageConfig},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateCaddyImageStorage(tt.image, tt.config)
@@ -218,13 +218,11 @@ func TestOutdatedCaddyDaemons(t *testing.T) {
 		return &pb.MachineMember{Machine: &pb.MachineInfo{Name: name, DaemonVersion: version}}
 	}
 
-	assert.Equal(t, []string{"old (0.21.0)", "older (0.20.0)", "unsupported (0.9.3)"},
+	assert.Equal(t, []string{"old (0.0.9)"},
 		outdatedCaddyDaemons(api.MachineMembersList{
-			machine("old", "0.21.0"),
-			machine("older", "0.20.0"),
-			machine("unsupported", "0.9.3"),
+			machine("old", "0.0.9"),
 			machine("no-version", ""),
-			machine("required", "0.22.0"),
+			machine("required", "0.1.0"),
 			machine("newer", "0.23.1"),
 			machine("major", "1.0.0"),
 			machine("nightly", "0.22.0-nightly-abc1234"),
@@ -232,6 +230,6 @@ func TestOutdatedCaddyDaemons(t *testing.T) {
 			machine("local-build", "999.0.0-dev"),
 			machine("not-semver", "6c7ddeb"),
 		}))
-	assert.Empty(t, outdatedCaddyDaemons(api.MachineMembersList{machine("required", "0.22.0")}))
+	assert.Empty(t, outdatedCaddyDaemons(api.MachineMembersList{machine("required", "0.1.0")}))
 	assert.Empty(t, outdatedCaddyDaemons(nil))
 }

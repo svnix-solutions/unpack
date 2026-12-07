@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // testEntry creates a ServiceLogEntry for testing.

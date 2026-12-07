@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/psviderski/uncloud/api/pb"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

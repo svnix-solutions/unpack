@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/psviderski/uncloud/internal/corrosion"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
 )
 
 const namespaceSeparator = ":"

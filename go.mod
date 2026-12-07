@@ -1,4 +1,4 @@
-module github.com/psviderski/uncloud
+module github.com/svnix-solutions/unpack
 
 go 1.26.0
 

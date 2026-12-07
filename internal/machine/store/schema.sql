@@ -20,15 +20,15 @@ CREATE TABLE machines
     updated_at TIMESTAMP NOT NULL DEFAULT '1970-01-01 00:00:00'
 );
 
--- containers table stores the Uncloud-managed Docker containers created in the cluster.
+-- containers table stores the Unpack-managed Docker containers created in the cluster.
 CREATE TABLE containers
 (
     id           TEXT      NOT NULL PRIMARY KEY,
     -- container is a JSON-serialized api.ServiceContainer struct.
     container    TEXT      NOT NULL DEFAULT '{}' CHECK (json_valid(container)),
     machine_id   TEXT      NOT NULL DEFAULT '',
-    service_id   TEXT AS (json_extract(container, '$.Config.Labels."uncloud.service.id"')),
-    service_name TEXT AS (json_extract(container, '$.Config.Labels."uncloud.service.name"')),
+    service_id   TEXT AS (json_extract(container, '$.Config.Labels."unpack.service.id"')),
+    service_name TEXT AS (json_extract(container, '$.Config.Labels."unpack.service.name"')),
     -- sync_status indicates if the record reflects the actual Docker state of the container.
     sync_status  TEXT      NOT NULL DEFAULT '',
     -- updated_at is the last time the record was updated.

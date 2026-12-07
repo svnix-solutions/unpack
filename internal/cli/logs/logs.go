@@ -73,14 +73,14 @@ func ParseTail(tail string) (int, error) {
 	return tailInt, nil
 }
 
-// ServiceArg pairs a service name with the list of container filters parsed from `uc service logs` arguments.
+// ServiceArg pairs a service name with the list of container filters parsed from `unpack service logs` arguments.
 // An empty Containers slice means "stream logs from all containers of this service".
 type ServiceArg struct {
 	Service    string
 	Containers []string
 }
 
-// ParseServiceArgs groups raw `uc service logs` positional arguments into per-service entries,
+// ParseServiceArgs groups raw `unpack service logs` positional arguments into per-service entries,
 // preserving first-seen order. Each argument is either a service name (e.g. "web") or a
 // service/container reference (e.g. "web/61d57fd3428f").
 // Arguments for the same service are merged: if any argument for a service lacks a container suffix, all containers

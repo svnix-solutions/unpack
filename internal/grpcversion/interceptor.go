@@ -11,7 +11,6 @@ import (
 	"context"
 
 	"github.com/Masterminds/semver"
-	"github.com/psviderski/uncloud/internal/version"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -35,18 +34,20 @@ const (
 	//
 	// The two minimums are independent: a client might require a newer daemon for new
 	// features, while that same daemon could still handle requests from older clients.
+	// APIVersion is the Uncloud API version that Unpack implements. Unpack releases are numbered independently, but
+	// clients built for Uncloud, such as the Caddy storage module, still check it.
+	APIVersion       = "0.22.0"
 	MinClientVersion = "0.20.0"
 	MinServerVersion = "0.20.0"
 
-	ReleaseURL = "https://github.com/psviderski/uncloud/releases/latest"
+	ReleaseURL = "https://github.com/svnix-solutions/unpack/releases/latest"
 )
 
 var (
 	// zeroVersion is used when no version is specified (treated as 0.0.0).
 	zeroVersion = semver.MustParse("0.0.0")
-	// currentVersion is the version of this binary (CLI or daemon). It's injected via an ldflag at build time.
-	// Fall back to zeroVersion if the injected string isn't valid semver.
-	currentVersion = parseVersionOrZero(version.String())
+	// currentVersion is the version of the API, not of this binary.
+	currentVersion = semver.MustParse(APIVersion)
 	// Pre-parsed minimum versions for comparison.
 	minClientVersion = semver.MustParse(MinClientVersion)
 	minServerVersion = semver.MustParse(MinServerVersion)

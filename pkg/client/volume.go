@@ -7,9 +7,9 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v2/pkg/progress"
 	"github.com/docker/docker/api/types/volume"
-	cliprogress "github.com/psviderski/uncloud/internal/cli/progress"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
+	cliprogress "github.com/svnix-solutions/unpack/internal/cli/progress"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // CreateVolume creates a new volume on the specified machine.

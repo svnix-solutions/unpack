@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
-	"github.com/psviderski/uncloud/pkg/distlock"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/distlock"
 )
 
 var errMemoryNodeUnavailable = errors.New("memory node unavailable")

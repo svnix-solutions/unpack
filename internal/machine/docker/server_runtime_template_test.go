@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	_ "modernc.org/sqlite"

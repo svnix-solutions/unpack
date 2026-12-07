@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	// LabelCaddyManaged marks the caddy service as managed by 'uc caddy deploy'.
+	// LabelCaddyManaged marks the caddy service as managed by 'unpack caddy deploy'.
 	LabelCaddyManaged = LabelReservedPrefix + "caddy.managed"
 	// LabelCaddyImageCustom marks the caddy image as explicitly set instead of following the latest default image.
 	LabelCaddyImageCustom = LabelReservedPrefix + "caddy.image.custom"

@@ -16,7 +16,7 @@ func TestModuleVersion(t *testing.T) {
 		want string
 	}{
 		{
-			name: "uncloud is not a dependency",
+			name: "unpack is not a dependency",
 			deps: []*debug.Module{{Path: "google.golang.org/grpc", Version: "v1.81.0"}},
 			want: "",
 		},
@@ -38,7 +38,7 @@ func TestModuleVersion(t *testing.T) {
 			deps: []*debug.Module{{
 				Path:    modulePath,
 				Version: "v0.22.0",
-				Replace: &debug.Module{Path: "github.com/example/uncloud", Version: "v0.23.0"},
+				Replace: &debug.Module{Path: "github.com/example/unpack", Version: "v0.23.0"},
 			}},
 			want: "0.23.0",
 		},
@@ -47,7 +47,7 @@ func TestModuleVersion(t *testing.T) {
 			deps: []*debug.Module{{
 				Path:    modulePath,
 				Version: "v0.22.0",
-				Replace: &debug.Module{Path: "../uncloud", Version: "(devel)"},
+				Replace: &debug.Module{Path: "../unpack", Version: "(devel)"},
 			}},
 			want: "",
 		},

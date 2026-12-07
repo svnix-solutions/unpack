@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package distlock.v1;
 
-option go_package = "github.com/psviderski/uncloud/pkg/distlock/grpc";
+option go_package = "github.com/svnix-solutions/unpack/pkg/distlock/grpc";
 
 import "google/protobuf/duration.proto";
 

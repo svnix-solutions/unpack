@@ -8,15 +8,15 @@ import (
 	"slices"
 
 	"github.com/docker/cli/cli/streams"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/cli/config"
-	"github.com/psviderski/uncloud/internal/machine"
-	"github.com/psviderski/uncloud/internal/machine/cluster"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/sshexec"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client"
-	"github.com/psviderski/uncloud/pkg/client/connector"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/cli/config"
+	"github.com/svnix-solutions/unpack/internal/machine"
+	"github.com/svnix-solutions/unpack/internal/machine/cluster"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/sshexec"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client"
+	"github.com/svnix-solutions/unpack/pkg/client/connector"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -46,7 +46,7 @@ func New(configPath string, conn *config.MachineConnection, contextName string) 
 
 	cfg, err := config.NewFromFile(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("read Uncloud config: %w", err)
+		return nil, fmt.Errorf("read Unpack config: %w", err)
 	}
 
 	return &CLI{
@@ -83,7 +83,7 @@ func (cli *CLI) ContextOverrideOrCurrent() string {
 	return ""
 }
 
-// DirectConnection returns the connection string if --connect or UNCLOUD_CONNECT was specified.
+// DirectConnection returns the connection string if --connect or UNPACK_CONNECT was specified.
 func (cli *CLI) DirectConnection() string {
 	if cli.conn != nil {
 		return cli.conn.String()
@@ -111,8 +111,8 @@ func (cli *CLI) ConnectClusterWithOptions(ctx context.Context, opts ConnectOptio
 
 	if len(cli.Config.Contexts) == 0 {
 		return nil, fmt.Errorf(
-			"no cluster contexts found in the Uncloud config (%s). "+
-				"Please initialise a cluster with 'uncloud machine init' first",
+			"no cluster contexts found in the Unpack config (%s). "+
+				"Please initialise a cluster with 'unpack machine init' first",
 			cli.Config.Path(),
 		)
 	}
@@ -122,14 +122,14 @@ func (cli *CLI) ConnectClusterWithOptions(ctx context.Context, opts ConnectOptio
 		// If the cluster is not specified, use the current cluster if set.
 		if cli.Config.CurrentContext == "" {
 			return nil, fmt.Errorf(
-				"the current cluster context is not set in the Uncloud config (%s). "+
+				"the current cluster context is not set in the Unpack config (%s). "+
 					"Please specify the context with the '--context' flag or set 'current_context' in the config",
 				cli.Config.Path(),
 			)
 		}
 		if _, ok := cli.Config.Contexts[cli.Config.CurrentContext]; !ok {
 			return nil, fmt.Errorf(
-				"current cluster context '%s' not found in the Uncloud config (%s). "+
+				"current cluster context '%s' not found in the Unpack config (%s). "+
 					"Please specify the context with the '--context' flag or update 'current_context' in the config",
 				cli.Config.CurrentContext,
 				cli.Config.Path(),
@@ -140,12 +140,12 @@ func (cli *CLI) ConnectClusterWithOptions(ctx context.Context, opts ConnectOptio
 
 	cfg, ok := cli.Config.Contexts[contextName]
 	if !ok {
-		return nil, fmt.Errorf("cluster context '%s' not found in the Uncloud config (%s)",
+		return nil, fmt.Errorf("cluster context '%s' not found in the Unpack config (%s)",
 			contextName, cli.Config.Path())
 	}
 	if len(cfg.Connections) == 0 {
 		return nil, fmt.Errorf(
-			"no connection configurations found for cluster context '%s' in the Uncloud config (%s)",
+			"no connection configurations found for cluster context '%s' in the Unpack config (%s)",
 			contextName, cli.Config.Path(),
 		)
 	}
@@ -162,7 +162,7 @@ func (cli *CLI) ConnectClusterWithOptions(ctx context.Context, opts ConnectOptio
 	}
 
 	return nil, fmt.Errorf("failed to connect to cluster context '%s': "+
-		"all connections (%d) in the Uncloud config (%s) failed; last error: %w",
+		"all connections (%d) in the Unpack config (%s) failed; last error: %w",
 		contextName, len(cfg.Connections), cli.Config.Path(), lastErr)
 }
 
@@ -522,10 +522,10 @@ func (cli *CLI) AddMachine(ctx context.Context, opts AddMachineOptions) (_ *clie
 	return c, machineClient, nil
 }
 
-// provisionOrConnectRemoteMachine installs the Uncloud daemon and dependencies on the remote machine over SSH and
+// provisionOrConnectRemoteMachine installs the Unpack daemon and dependencies on the remote machine over SSH and
 // returns a machine API client to interact with the machine. The client should be closed after use by the caller.
-// The version parameter specifies the version of the Uncloud daemon to install. If empty, the latest version is used.
-// If skipInstall is true, the installation step is skipped, and it is assumed that the Uncloud daemon and dependencies
+// The version parameter specifies the version of the Unpack daemon to install. If empty, the latest version is used.
+// If skipInstall is true, the installation step is skipped, and it is assumed that the Unpack daemon and dependencies
 // are already installed and running.
 // The remoteMachine.SSHKeyPath could be updated to the default SSH key path if it is not set and the SSH agent
 // authentication fails.
@@ -552,7 +552,7 @@ func provisionOrConnectRemoteMachine(
 		}
 
 		if !skipInstall {
-			// Provision the remote machine by installing the Uncloud daemon and dependencies over SSH.
+			// Provision the remote machine by installing the Unpack daemon and dependencies over SSH.
 			exec := sshexec.NewRemote(sshClient)
 			if err = provisionMachine(ctx, exec, version); err != nil {
 				return nil, fmt.Errorf("provision machine: %w", err)
@@ -565,7 +565,7 @@ func provisionOrConnectRemoteMachine(
 			machineClient, err = client.New(ctx, connector.NewSSHConnectorFromClient(sshClient))
 		} else {
 			// Since the user is not root, we need to establish a new SSH connection to make the user's addition
-			// to the uncloud group effective, thus allowing access to the Uncloud daemon Unix socket.
+			// to the unpack group effective, thus allowing access to the Unpack daemon Unix socket.
 			sshConfig := &connector.SSHConnectorConfig{
 				User:    remoteMachine.User,
 				Host:    remoteMachine.Host,
@@ -601,9 +601,9 @@ func provisionOrConnectRemoteMachine(
 		}
 
 		if remoteMachine.User != rootUser {
-			// provisionMachine has just added the user to the uncloud group. Any SSH ControlMaster left over from
+			// provisionMachine has just added the user to the unpack group. Any SSH ControlMaster left over from
 			// a previous uc invocation (e.g. a failed uc command against the uninitialised machine) still holds
-			// the old user groups and would deny access to /run/uncloud/api/uncloud.sock. Close the current session
+			// the old user groups and would deny access to /run/unpack/api/uncloud.sock. Close the current session
 			// if it exists so the next session picks up the new groups.
 			conn.CloseControlMaster(ctx)
 		}

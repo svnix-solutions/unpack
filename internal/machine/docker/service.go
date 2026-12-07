@@ -23,12 +23,12 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/jmoiron/sqlx"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// Service provides higher-level Docker operations that extends Docker API with Uncloud-specific data
+// Service provides higher-level Docker operations that extends Docker API with Unpack-specific data
 // from the machine database.
 type Service struct {
 	// Client is a Docker client for managing Docker resources.
@@ -138,7 +138,7 @@ func (s *Service) InspectServiceContainer(ctx context.Context, nameOrID string) 
 		return serviceCtr, err
 	}
 	if _, ok := ctr.Config.Labels[api.LabelManaged]; !ok {
-		return serviceCtr, fmt.Errorf("container '%s' is not managed by Uncloud", nameOrID)
+		return serviceCtr, fmt.Errorf("container '%s' is not managed by Unpack", nameOrID)
 	}
 
 	serviceCtr.Container = api.Container{InspectResponse: ctr}
@@ -149,7 +149,7 @@ func (s *Service) InspectServiceContainer(ctx context.Context, nameOrID string) 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			// If this happens, there is a bug in the code, or someone manually removed the container from the DB,
-			// or created a managed container out of band or by previous uncloud installation.
+			// or created a managed container out of band or by previous unpack installation.
 			return serviceCtr, fmt.Errorf("service spec not found for container '%s' in machine DB", ctr.ID)
 		}
 		return serviceCtr, fmt.Errorf("get service spec for container '%s' from machine DB: %w", ctr.ID, err)
@@ -192,7 +192,7 @@ func (s *Service) UpdateServiceContainer(ctx context.Context, id string, opts ap
 	}
 	// Compare with the limits Docker applies to the container rather than the stored spec. They may differ if
 	// a previous update applied the limits but failed to store the spec, or the container was updated outside
-	// of Uncloud.
+	// of Unpack.
 	applied := ctr.AppliedResources()
 	if err = applied.ValidateUpdateInPlace(resources); err != nil {
 		return errdefs.ErrFailedPrecondition.WithMessage(
@@ -263,7 +263,7 @@ func (s *Service) ListServiceContainers(
 	if opts.Filters.Len() == 0 {
 		opts.Filters = filters.NewArgs()
 	}
-	// Add labels to existing filters to list only Uncloud-managed service containers.
+	// Add labels to existing filters to list only Unpack-managed service containers.
 	opts.Filters.Add("label", api.LabelServiceID)
 	opts.Filters.Add("label", api.LabelManaged)
 

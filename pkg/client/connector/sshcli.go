@@ -13,14 +13,14 @@ import (
 	"time"
 
 	"github.com/docker/cli/cli/connhelper/commandconn"
-	"github.com/psviderski/uncloud/client"
+	"github.com/svnix-solutions/unpack/client"
 	"golang.org/x/net/proxy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// SSHCLIConnector establishes a connection to the Uncloud API by executing SSH CLI
-// and running `uncloudd dial-stdio` on the remote machine.
+// SSHCLIConnector establishes a connection to the Unpack API by executing SSH CLI
+// and running `unpackd dial-stdio` on the remote machine.
 type SSHCLIConnector struct {
 	config SSHConnectorConfig
 	// Path to SSH control socket for connection reuse.
@@ -61,7 +61,7 @@ func controlSocketPath() string {
 	}
 
 	// Last resort: create a subdirectory in temp with restricted permissions.
-	tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf("uncloud-%d", os.Getuid()))
+	tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf("unpack-%d", os.Getuid()))
 	path := filepath.Join(tmpDir, sockName)
 	if len(path)-2+40 < 104 { // 40 chars for %C hash, 104 is typical UNIX socket path limit
 		if err := os.MkdirAll(tmpDir, 0o700); err == nil {
@@ -89,7 +89,7 @@ func (c *SSHCLIConnector) Connect(ctx context.Context) (*grpc.ClientConn, error)
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(defaultServiceConfig),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			dialArgs := append(c.buildSSHArgs(true), "uncloudd", "dial-stdio")
+			dialArgs := append(c.buildSSHArgs(true), "unpackd", "dial-stdio")
 			if c.config.SockPath != "" {
 				dialArgs = append(dialArgs, "--socket", c.config.SockPath)
 			}
@@ -102,7 +102,7 @@ func (c *SSHCLIConnector) Connect(ctx context.Context) (*grpc.ClientConn, error)
 		}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("create Uncloud API client: %w", err)
+		return nil, fmt.Errorf("create Unpack API client: %w", err)
 	}
 
 	return grpcConn, nil
@@ -121,8 +121,8 @@ func (c *SSHCLIConnector) buildSSHArgs(useControlMaster bool) []string {
 
 		// Keep the established connection alive for a short duration after the last session closes to allow reuse.
 		controlPersist := "10m"
-		// Override the default duration with the UNCLOUD_SSH_CONTROL_PERSIST env variable.
-		if v := os.Getenv("UNCLOUD_SSH_CONTROL_PERSIST"); v != "" {
+		// Override the default duration with the UNPACK_SSH_CONTROL_PERSIST env variable.
+		if v := os.Getenv("UNPACK_SSH_CONTROL_PERSIST"); v != "" {
 			controlPersist = v
 		}
 		args = append(args, "-o", "ControlPersist="+controlPersist)

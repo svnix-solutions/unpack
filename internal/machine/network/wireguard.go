@@ -5,12 +5,12 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/psviderski/uncloud/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/secret"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 const (
-	WireGuardInterfaceName = "uncloud"
+	WireGuardInterfaceName = "unpack"
 	DefaultWireGuardPort   = 51820
 	// MinWireGuardMTU is the minimum MTU for the WireGuard interface. The management traffic inside the tunnel uses
 	// IPv6 whose minimum link MTU is 1280, so this is a safe floor that also keeps Corrosion's max_mtu (>= 1200) valid.

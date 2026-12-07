@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/internal/sshexec"
-	"github.com/psviderski/uncloud/scripts"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/internal/sshexec"
+	"github.com/svnix-solutions/unpack/scripts"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -28,18 +28,18 @@ type RemoteMachine struct {
 }
 
 // installCmd returns a shell command that decodes the base64-encoded install script and pipes it
-// into bash, optionally via sudo and with UNCLOUD_* environment variables set.
+// into bash, optionally via sudo and with UNPACK_* environment variables set.
 func installCmd(scriptBase64, user, version string) string {
 	sudoPrefix := ""
 	var env []string
 
-	// Add the SSH user (non-root) to the uncloud group to allow access to the Uncloud daemon unix socket.
+	// Add the SSH user (non-root) to the unpack group to allow access to the Unpack daemon unix socket.
 	if user != rootUser {
 		sudoPrefix = "sudo "
-		env = append(env, "UNCLOUD_GROUP_ADD_USER="+sshexec.Quote(user))
+		env = append(env, "UNPACK_GROUP_ADD_USER="+sshexec.Quote(user))
 	}
 	if version != "" {
-		env = append(env, "UNCLOUD_VERSION="+sshexec.Quote(version))
+		env = append(env, "UNPACK_VERSION="+sshexec.Quote(version))
 	}
 
 	envPrefix := ""
@@ -50,8 +50,8 @@ func installCmd(scriptBase64, user, version string) string {
 	return fmt.Sprintf("printf '%%s' %s | base64 -d | %s%sbash", scriptBase64, sudoPrefix, envPrefix)
 }
 
-// provisionMachine provisions the remote machine by running the Uncloud install script embedded in the uc CLI.
-// If version is specified, it will be passed to the install script as UNCLOUD_VERSION environment variable.
+// provisionMachine provisions the remote machine by running the Unpack install script embedded in the uc CLI.
+// If version is specified, it will be passed to the install script as UNPACK_VERSION environment variable.
 func provisionMachine(ctx context.Context, exec sshexec.Executor, version string) error {
 	user, err := exec.Run(ctx, "whoami")
 	if err != nil {
@@ -65,8 +65,8 @@ func provisionMachine(ctx context.Context, exec sshexec.Executor, version string
 		if err != nil {
 			if strings.Contains(out, "password is required") {
 				return fmt.Errorf(
-					"user '%[1]s' requires a password for sudo, but Uncloud needs passwordless sudo or root access "+
-						"to install and configure the uncloudd daemon on the remote machine.\n\n"+
+					"user '%[1]s' requires a password for sudo, but Unpack needs passwordless sudo or root access "+
+						"to install and configure the unpackd daemon on the remote machine.\n\n"+
 						"Possible solutions:\n"+
 						"1. Use root user or a user with passwordless sudo instead.\n"+
 						"2. Configure passwordless sudo for the user '%[1]s' by running on the remote machine:\n"+
@@ -75,8 +75,8 @@ func provisionMachine(ctx context.Context, exec sshexec.Executor, version string
 			}
 			if strings.Contains(err.Error(), "not in the sudoers file") {
 				return fmt.Errorf(
-					"user '%[1]s' is not in the sudo group or sudoers file so cannot use sudo, but Uncloud needs "+
-						"passwordless sudo or root access to install and configure the uncloudd daemon on the remote "+
+					"user '%[1]s' is not in the sudo group or sudoers file so cannot use sudo, but Unpack needs "+
+						"passwordless sudo or root access to install and configure the unpackd daemon on the remote "+
 						"machine.\n\n"+
 						"Possible solutions:\n"+
 						"1. Use root user or a user with passwordless sudo instead.\n"+
@@ -101,13 +101,13 @@ func promptResetMachine(ctx context.Context) error {
 	if !tui.IsTerminalAvailable() {
 		return errors.New("the remote machine is already initialised as a cluster member; " +
 			"cannot ask to confirm reset in non-interactive mode, " +
-			"use --yes flag or set UNCLOUD_AUTO_CONFIRM=true to auto-confirm")
+			"use --yes flag or set UNPACK_AUTO_CONFIRM=true to auto-confirm")
 	}
 
 	fmt.Fprintln(os.Stderr,
 		tui.Red.Render("The remote machine is already initialised as a cluster member. Resetting it will:\n"+
 			"- Remove all service containers from the machine\n"+
-			"- Reset the Uncloud daemon on the machine to the uninitialised state"))
+			"- Reset the Unpack daemon on the machine to the uninitialised state"))
 
 	confirmed, err := tui.ConfirmDanger(ctx, "Do you want to reset it first?")
 	if err != nil {
@@ -123,8 +123,8 @@ func promptResetMachine(ctx context.Context) error {
 
 func resetAndWaitMachine(ctx context.Context, machineClient pb.MachineClient) error {
 	if _, err := machineClient.Reset(ctx, &pb.ResetRequest{}); err != nil {
-		return fmt.Errorf("reset remote machine: %w. You can also manually run 'uncloud-uninstall' "+
-			"on the remote machine to fully uninstall Uncloud from it", err)
+		return fmt.Errorf("reset remote machine: %w. You can also manually run 'unpack-uninstall' "+
+			"on the remote machine to fully uninstall Unpack from it", err)
 	}
 
 	fmt.Println("Resetting the remote machine...")

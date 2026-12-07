@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 const (
-	DefaultDataDir = "/var/lib/uncloud"
+	DefaultDataDir = "/var/lib/unpack"
 	StateFileName  = "machine.json"
 )
 

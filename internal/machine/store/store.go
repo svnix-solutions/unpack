@@ -8,9 +8,9 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/corrosion"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

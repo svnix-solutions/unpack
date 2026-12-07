@@ -5,7 +5,7 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/psviderski/uncloud/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/secret"
 )
 
 // MachineIP returns the IP address of the machine which is the first address in the subnet.

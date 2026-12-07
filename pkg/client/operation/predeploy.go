@@ -11,9 +11,9 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v2/pkg/progress"
 	"github.com/docker/docker/api/types/container"
-	cliprogress "github.com/psviderski/uncloud/internal/cli/progress"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
+	cliprogress "github.com/svnix-solutions/unpack/internal/cli/progress"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // PreDeployHookError indicates that a pre-deploy hook container exited with a non-zero code or timed out.
@@ -152,7 +152,7 @@ func (o *RunPreDeployOperation) waitForExit(
 				ContainerID: containerID,
 				MachineName: o.MachineName,
 				error: fmt.Errorf("pre-deploy hook container '%s' timed out after %s. "+
-					"It's stopped and available for inspection. View logs with 'uc logs %s'",
+					"It's stopped and available for inspection. View logs with 'unpack logs %s'",
 					ctrID, timeout, o.Spec.Name),
 			}
 
@@ -186,7 +186,7 @@ func (o *RunPreDeployOperation) waitForExit(
 				ContainerID: containerID,
 				MachineName: o.MachineName,
 				error: fmt.Errorf("pre-deploy hook container '%s' failed with exit code: %d. "+
-					"It's stopped and available for inspection. View logs with 'uc logs %s'",
+					"It's stopped and available for inspection. View logs with 'unpack logs %s'",
 					ctrID, ctr.State.ExitCode, o.Spec.Name),
 			}
 		}

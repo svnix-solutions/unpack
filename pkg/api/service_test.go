@@ -73,7 +73,7 @@ func TestServiceSpec_Validate_Labels(t *testing.T) {
 	}{
 		{name: "nil labels"},
 		{name: "valid labels", labels: map[string]string{"com.example.team": "web", "tier": ""}},
-		{name: "prefix without dot", labels: map[string]string{"uncloudfoo": "bar"}},
+		{name: "prefix without dot", labels: map[string]string{"unpackfoo": "bar"}},
 		{name: "whitespace in value", labels: map[string]string{"tier": "value with spaces"}},
 		{name: "empty key", labels: map[string]string{"": "bar"}, wantErr: "must not be empty"},
 		{name: "only whitespace in key", labels: map[string]string{" ": "bar"}, wantErr: "must not be empty"},
@@ -117,7 +117,7 @@ func TestServiceSpec_Validate_ReservedLabels(t *testing.T) {
 		labels map[string]string
 	}{
 		{name: "reserved prefix", labels: map[string]string{LabelManaged: ""}},
-		{name: "reserved daemon prefix", labels: map[string]string{"uncloudd.foo": "bar"}},
+		{name: "reserved daemon prefix", labels: map[string]string{"unpackd.foo": "bar"}},
 		{name: "managed service", labels: map[string]string{
 			LabelReservedPrefix + "service.managed": "",
 			LabelReservedPrefix + "custom.key":      "value",
@@ -127,7 +127,7 @@ func TestServiceSpec_Validate_ReservedLabels(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Uncloud sets its own labels on services, so a service spec can have them.
+			// Unpack sets its own labels on services, so a service spec can have them.
 			spec := ServiceSpec{Container: ContainerSpec{Image: "nginx:latest"}, Labels: tt.labels}
 			require.NoError(t, spec.Validate())
 

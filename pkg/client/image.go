@@ -26,15 +26,15 @@ import (
 	"github.com/docker/docker/pkg/stringid"
 	"github.com/docker/go-connections/nat"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/psviderski/uncloud/api/pb"
-	cliprogress "github.com/psviderski/uncloud/internal/cli/progress"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/internal/docker"
-	"github.com/psviderski/uncloud/internal/machine/constants"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/proxy"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	cliprogress "github.com/svnix-solutions/unpack/internal/cli/progress"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/internal/docker"
+	"github.com/svnix-solutions/unpack/internal/machine/constants"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/proxy"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	netproxy "golang.org/x/net/proxy"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -309,8 +309,8 @@ func (cli *Client) pushImageToMachine(
 		pw.Event(progress.NewEvent(pushEventID, progress.Error, "containerd image store required"))
 		return fmt.Errorf("docker on machine '%s' is not using containerd image store, "+
 			"which is required for pushing images. Follow the instructions to enable it: "+
-			"https://docs.docker.com/engine/storage/containerd/, and then restart the uncloud daemon "+
-			"via 'systemctl restart uncloud'", machine.Name)
+			"https://docs.docker.com/engine/storage/containerd/, and then restart the unpack daemon "+
+			"via 'systemctl restart unpack'", machine.Name)
 	}
 
 	machineSubnet, _ := machine.Network.Subnet.ToPrefix()
@@ -361,7 +361,7 @@ func (cli *Client) pushImageToMachine(
 			pw.Event(progress.NewEvent(proxyEventID, progress.Error, err.Error()))
 			return fmt.Errorf("generate socket path suffix: %w", err)
 		}
-		socketPath = filepath.Join(os.TempDir(), fmt.Sprintf("uncloud-push-%s.sock", suffix))
+		socketPath = filepath.Join(os.TempDir(), fmt.Sprintf("unpack-push-%s.sock", suffix))
 		unregProxy, err = newUnregistryUnixProxy(ctx, unregistryAddr, dialer, socketPath, onProxyError)
 		if err != nil {
 			pw.Event(progress.NewEvent(proxyEventID, progress.Error, err.Error()))
@@ -641,7 +641,7 @@ func runSocatProxyContainer(ctx context.Context, dockerCli *docker.Client, socat
 	if err != nil {
 		return "", 0, fmt.Errorf("generate random suffix: %w", err)
 	}
-	containerName := fmt.Sprintf("uncloud-push-proxy-%s", suffix)
+	containerName := fmt.Sprintf("unpack-push-proxy-%s", suffix)
 
 	containerPort := nat.Port("5000/tcp")
 	config := &container.Config{

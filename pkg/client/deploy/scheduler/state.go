@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/docker/docker/api/types/volume"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // ClusterState represents the current and planned state of machines and their resources in the cluster.

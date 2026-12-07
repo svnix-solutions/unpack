@@ -8,17 +8,17 @@ import (
 	"strings"
 
 	"github.com/docker/docker/libnetwork/iptables"
-	"github.com/psviderski/uncloud/internal/machine/constants"
-	"github.com/psviderski/uncloud/internal/machine/corroservice"
-	"github.com/psviderski/uncloud/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/machine/constants"
+	"github.com/svnix-solutions/unpack/internal/machine/corroservice"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
 )
 
 const (
-	DockerUserChain   = "DOCKER-USER"
-	UncloudInputChain = "UNCLOUD-INPUT"
+	DockerUserChain  = "DOCKER-USER"
+	UnpackInputChain = "UNPACK-INPUT"
 )
 
-// ConfigureIptablesChains sets up custom iptables chains and initial firewall rules for Uncloud networking.
+// ConfigureIptablesChains sets up custom iptables chains and initial firewall rules for Unpack networking.
 func ConfigureIptablesChains(machineIP netip.Addr, wgPort int) error {
 	if err := createIptablesChains(); err != nil {
 		return err
@@ -33,27 +33,36 @@ func ConfigureIptablesChains(machineIP netip.Addr, wgPort int) error {
 		"--dport", strconv.Itoa(wgPort),
 		"-j", "ACCEPT",
 	}
-	// Allow cluster machines to access the unregistry (embedded image registry) on the machine to push/pull images.
-	// TODO: allow access only from the machine IPs (10.210.N.1) but not the containers running on them. Use ipset?
+	// The unregistry (embedded image registry) has no authentication, so only machines may reach it, not containers.
+	// Machines use the first address of their /24 subnet (x.x.x.1) and containers use the rest.
 	acceptUnregistryRule := []string{
 		"-i", network.WireGuardInterfaceName,
+		"-s", "0.0.0.1/0.0.0.255",
 		"-d", machineIP.String(),
 		"-p", "tcp",
 		"--dport", strconv.Itoa(constants.UnregistryPort),
 		"-j", "ACCEPT",
 	}
-	for _, rule := range [][]string{acceptUnregistryRule, acceptWireGuardRule} {
-		if err := ipt4.ProgramRule(iptables.Filter, UncloudInputChain, iptables.Insert, rule); err != nil {
+	dropUnregistryRule := []string{
+		"!", "-i", "lo",
+		"-d", machineIP.String(),
+		"-p", "tcp",
+		"--dport", strconv.Itoa(constants.UnregistryPort),
+		"-j", "DROP",
+	}
+	// Each rule is inserted at the top, so the drop rule ends up below the accept rule.
+	for _, rule := range [][]string{dropUnregistryRule, acceptUnregistryRule, acceptWireGuardRule} {
+		if err := ipt4.ProgramRule(iptables.Filter, UnpackInputChain, iptables.Insert, rule); err != nil {
 			return fmt.Errorf("insert iptables rule '%s': %w", strings.Join(rule, " "), err)
 		}
 	}
 
-	// Allow cluster machines to access the Uncloud API via the management IPv6 WireGuard network.
+	// Allow cluster machines to access the Unpack API via the management IPv6 WireGuard network.
 	acceptMachineAPIRule := []string{
 		"-i", network.WireGuardInterfaceName,
 		"-s", "fdcc::/16",
 		"-p", "tcp",
-		"--dport", strconv.Itoa(constants.UncloudAPIPort),
+		"--dport", strconv.Itoa(constants.UnpackAPIPort),
 		"-j", "ACCEPT",
 	}
 	// Allow Corrosion gossip traffic from cluster machines via the management IPv6 WireGuard network.
@@ -65,7 +74,7 @@ func ConfigureIptablesChains(machineIP netip.Addr, wgPort int) error {
 		"-j", "ACCEPT",
 	}
 	for _, rule := range [][]string{acceptMachineAPIRule, acceptCorrosionGossipRule} {
-		if err := ipt6.ProgramRule(iptables.Filter, UncloudInputChain, iptables.Insert, rule); err != nil {
+		if err := ipt6.ProgramRule(iptables.Filter, UnpackInputChain, iptables.Insert, rule); err != nil {
 			return fmt.Errorf("insert ip6tables rule '%s': %w", strings.Join(rule, " "), err)
 		}
 	}
@@ -73,7 +82,7 @@ func ConfigureIptablesChains(machineIP netip.Addr, wgPort int) error {
 	return nil
 }
 
-// createIptablesChains ensures UNCLOUD-INPUT iptables and ip6tables chains exist and
+// createIptablesChains ensures UNPACK-INPUT iptables and ip6tables chains exist and
 // there are jump rules from the main INPUT chains.
 func createIptablesChains() error {
 	ipt4 := iptables.GetIptable(iptables.IPv4)
@@ -85,21 +94,21 @@ func createIptablesChains() error {
 			iptBin = "ip6tables"
 		}
 
-		// Ensure UNCLOUD-INPUT chain exists. All existing rules are flushed.
-		if _, err := ipt.NewChain(UncloudInputChain, iptables.Filter); err != nil {
-			return fmt.Errorf("create %s chain '%s': %w", iptBin, UncloudInputChain, err)
+		// Ensure UNPACK-INPUT chain exists. All existing rules are flushed.
+		if _, err := ipt.NewChain(UnpackInputChain, iptables.Filter); err != nil {
+			return fmt.Errorf("create %s chain '%s': %w", iptBin, UnpackInputChain, err)
 		}
-		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-F", UncloudInputChain); err != nil {
-			return fmt.Errorf("flush %s chain '%s': %w", iptBin, UncloudInputChain, err)
+		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-F", UnpackInputChain); err != nil {
+			return fmt.Errorf("flush %s chain '%s': %w", iptBin, UnpackInputChain, err)
 		}
 
-		// Ensure the main INPUT chain has a jump rule to the UNCLOUD-INPUT chain before any DROP/REJECT rules.
-		jumpRule := []string{"-m", "comment", "--comment", "Uncloud-managed", "-j", UncloudInputChain}
+		// Ensure the main INPUT chain has a jump rule to the UNPACK-INPUT chain before any DROP/REJECT rules.
+		jumpRule := []string{"-m", "comment", "--comment", "Unpack-managed", "-j", UnpackInputChain}
 		if !ipt.Exists(iptables.Filter, "INPUT", jumpRule...) {
 			// Look for the first DROP/REJECT rule in the INPUT chain.
 			out, err := ipt.Raw("-t", string(iptables.Filter), "-L", "INPUT", "--line-numbers")
 			if err != nil {
-				return fmt.Errorf("get %s rules for chain '%s': %w", iptBin, UncloudInputChain, err)
+				return fmt.Errorf("get %s rules for chain '%s': %w", iptBin, UnpackInputChain, err)
 			}
 
 			firstRejectRuleNum := 0
@@ -149,28 +158,28 @@ func CleanupIptablesChains() error {
 			iptBin = "ip6tables"
 		}
 
-		// First, remove the jump rule from INPUT chain to UNCLOUD-INPUT.
-		jumpRule := []string{"-m", "comment", "--comment", "Uncloud-managed", "-j", UncloudInputChain}
+		// First, remove the jump rule from INPUT chain to UNPACK-INPUT.
+		jumpRule := []string{"-m", "comment", "--comment", "Unpack-managed", "-j", UnpackInputChain}
 		if err := ipt.ProgramRule(iptables.Filter, "INPUT", iptables.Delete, jumpRule); err != nil {
 			return fmt.Errorf("delete %s jump rule from INPUT: %w", iptBin, err)
 		}
 
-		// Flush all rules from UNCLOUD-INPUT chain as it must be empty before deletion.
-		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-F", UncloudInputChain); err != nil {
+		// Flush all rules from UNPACK-INPUT chain as it must be empty before deletion.
+		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-F", UnpackInputChain); err != nil {
 			// Chain might not exist which is fine.
 			if !strings.Contains(err.Error(), "No chain") {
-				return fmt.Errorf("flush %s chain '%s': %w", iptBin, UncloudInputChain, err)
+				return fmt.Errorf("flush %s chain '%s': %w", iptBin, UnpackInputChain, err)
 			}
 		}
 
-		// Delete the UNCLOUD-INPUT chain.
-		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-X", UncloudInputChain); err != nil {
+		// Delete the UNPACK-INPUT chain.
+		if err := ipt.RawCombinedOutput("-t", string(iptables.Filter), "-X", UnpackInputChain); err != nil {
 			// Chain might not exist which is fine.
 			if !strings.Contains(err.Error(), "No chain") {
-				return fmt.Errorf("delete %s chain '%s': %w", iptBin, UncloudInputChain, err)
+				return fmt.Errorf("delete %s chain '%s': %w", iptBin, UnpackInputChain, err)
 			}
 		} else {
-			slog.Info(fmt.Sprintf("Deleted %s chain.", iptBin), "chain", UncloudInputChain)
+			slog.Info(fmt.Sprintf("Deleted %s chain.", iptBin), "chain", UnpackInputChain)
 		}
 	}
 

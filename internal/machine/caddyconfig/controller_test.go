@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/docker/docker/api/types/container"
-	"github.com/psviderski/uncloud/internal/machine/store"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func testController(t *testing.T, socketPath string) *Controller {
@@ -354,7 +354,7 @@ func TestController_GenerateAndLoadCaddyfile(t *testing.T) {
 		admin := &testCaddyAdmin{}
 		controller := testController(t, testAdminServer(t, admin.ServeHTTP))
 		group := controller.fileGroup
-		controller.fileGroup = "uncloud-test-group-that-does-not-exist"
+		controller.fileGroup = "unpack-test-group-that-does-not-exist"
 		saved := "{\n\tstorage old\n}\n\nold.example.com { respond old }\n"
 		require.NoError(t, os.WriteFile(controller.caddyfilePath, []byte(saved), 0o640))
 		caddyCtr := newContainerRecordWithCaddyConfig("caddy", "10.210.0.2", "{\n\tstorage uncloud\n}",
@@ -439,7 +439,7 @@ func TestController_WriteCaddyfileIfChanged(t *testing.T) {
 
 	t.Run("preserves the previous file when publication fails", func(t *testing.T) {
 		controller := testController(t, filepath.Join(t.TempDir(), "missing.sock"))
-		controller.fileGroup = "uncloud-test-group-that-does-not-exist"
+		controller.fileGroup = "unpack-test-group-that-does-not-exist"
 		saved := "# previous\nsite.example.com { respond old }\n"
 		require.NoError(t, os.WriteFile(controller.caddyfilePath, []byte(saved), 0o640))
 

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // Logs streams logs from a service and returns entries via a channel.

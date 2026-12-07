@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/psviderski/uncloud/api/pb"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 const (
@@ -20,11 +20,11 @@ const (
 const (
 	SystemServiceCorrosion = "corrosion"
 	SystemServiceDocker    = "docker"
-	SystemServiceUncloud   = "uncloud"
+	SystemServiceUnpack    = "unpack"
 )
 
 // SystemServices lists all system services that support log streaming.
-var SystemServices = []string{SystemServiceCorrosion, SystemServiceDocker, SystemServiceUncloud}
+var SystemServices = []string{SystemServiceCorrosion, SystemServiceDocker, SystemServiceUnpack}
 
 type LogStreamType int
 

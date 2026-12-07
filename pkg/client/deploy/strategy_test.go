@@ -8,12 +8,12 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy/scheduler"
-	"github.com/psviderski/uncloud/pkg/client/operation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy/scheduler"
+	"github.com/svnix-solutions/unpack/pkg/client/operation"
 )
 
 func TestDetermineUpdateOrder(t *testing.T) {

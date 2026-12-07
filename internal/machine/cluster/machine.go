@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // NewMachineID generates a new unique machine ID.

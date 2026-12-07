@@ -3,8 +3,8 @@ package caddystorage
 import (
 	"testing"
 
-	"github.com/psviderski/uncloud/internal/machine/store"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
 )
 
 func TestListKeys(t *testing.T) {

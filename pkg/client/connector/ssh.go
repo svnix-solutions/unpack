@@ -7,9 +7,9 @@ import (
 	"net"
 	"strings"
 
-	"github.com/psviderski/uncloud/client"
-	"github.com/psviderski/uncloud/internal/machine"
-	"github.com/psviderski/uncloud/internal/sshexec"
+	"github.com/svnix-solutions/unpack/client"
+	"github.com/svnix-solutions/unpack/internal/machine"
+	"github.com/svnix-solutions/unpack/internal/sshexec"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/net/proxy"
 	"google.golang.org/grpc"
@@ -35,7 +35,7 @@ func (cfg *SSHConnectorConfig) Destination() string {
 	return dst
 }
 
-// SSHConnector establishes a connection to the Uncloud API through an SSH tunnel to the machine.
+// SSHConnector establishes a connection to the Unpack API through an SSH tunnel to the machine.
 type SSHConnector struct {
 	config SSHConnectorConfig
 	client *ssh.Client
@@ -81,7 +81,7 @@ func (c *SSHConnector) Connect(ctx context.Context) (*grpc.ClientConn, error) {
 				conn, dErr := c.client.DialContext(ctx, "unix", addr)
 				if dErr != nil {
 					return nil, fmt.Errorf(
-						"connect to Uncloud API socket '%s' through SSH tunnel (is uncloud.service running "+
+						"connect to Unpack API socket '%s' through SSH tunnel (is unpack.service running "+
 							"on the remote machine and does the SSH user '%s' have permissions to access the socket?):"+
 							" %w",
 						addr, c.client.User(), dErr,
@@ -92,7 +92,7 @@ func (c *SSHConnector) Connect(ctx context.Context) (*grpc.ClientConn, error) {
 		),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("create Uncloud API client: %w", err)
+		return nil, fmt.Errorf("create Unpack API client: %w", err)
 	}
 	return conn, nil
 }

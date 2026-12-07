@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

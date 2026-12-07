@@ -29,7 +29,7 @@ func TestServiceSpec_RenderRuntimeTemplates(t *testing.T) {
 				Name: "config",
 				Type: VolumeTypeBind,
 				BindOptions: &BindOptions{
-					HostPath:       "/var/lib/uncloud/{{.Container.Name}}",
+					HostPath:       "/var/lib/unpack/{{.Container.Name}}",
 					CreateHostPath: true,
 					Propagation:    mount.PropagationRShared,
 				},
@@ -51,7 +51,7 @@ func TestServiceSpec_RenderRuntimeTemplates(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, "/var/lib/uncloud/web-a1b2", rendered.Volumes[0].BindOptions.HostPath)
+	assert.Equal(t, "/var/lib/unpack/web-a1b2", rendered.Volumes[0].BindOptions.HostPath)
 	assert.True(t, rendered.Volumes[0].BindOptions.CreateHostPath)
 	assert.Equal(t, mount.PropagationRShared, rendered.Volumes[0].BindOptions.Propagation)
 	assert.Equal(t, "data-{{.Container.Name}}", rendered.Volumes[1].VolumeOptions.Name)

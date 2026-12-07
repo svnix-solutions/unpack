@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/mholt/acmez/v3/acme"
-	"github.com/psviderski/uncloud/api/pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 func TestIssuedCertificateFromProto(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/opencontainers/go-digest"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	cdi "tags.cncf.io/container-device-interface/pkg/parser"
 )
 
@@ -540,7 +540,7 @@ func validateServicesFeatures(project *types.Project) []error {
 		}
 
 		// Err about depends_on conditions 'service_completed_successfully' that we do not support because services in
-		// Uncloud are long-running. Services that run to completion need a separate abstraction, e.g. a Job.
+		// Unpack are long-running. Services that run to completion need a separate abstraction, e.g. a Job.
 		// Plus we don't want the lifecycle of a service to control the lifecycle of another one. It should be fully
 		// owned. Otherwise, it's hard to make the behaviour deterministic when each service could also be deployed and
 		// managed independently.

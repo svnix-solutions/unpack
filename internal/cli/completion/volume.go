@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/psviderski/uncloud/internal/cli"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/spf13/cobra"
+	"github.com/svnix-solutions/unpack/internal/cli"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func Volumes(ctx context.Context, uncli *cli.CLI, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {

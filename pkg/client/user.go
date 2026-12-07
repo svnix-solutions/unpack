@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"net/netip"
 
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/secret"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 

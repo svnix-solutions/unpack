@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	composecli "github.com/compose-spec/compose-go/v2/cli"
-	"github.com/psviderski/uncloud/pkg/client/compose"
 	"github.com/spf13/cobra"
+	"github.com/svnix-solutions/unpack/pkg/client/compose"
 )
 
 func ComposeServices(ctx context.Context, args []string, toComplete string, files, profiles []string) ([]cobra.Completion, cobra.ShellCompDirective) {

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
-	"github.com/psviderski/uncloud/internal/metrics"
+	"github.com/svnix-solutions/unpack/internal/metrics"
 )
 
 const (

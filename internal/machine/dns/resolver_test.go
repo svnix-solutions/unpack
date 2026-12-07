@@ -7,10 +7,10 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/store"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestClusterResolver_UpdateServiceIPs(t *testing.T) {
@@ -62,7 +62,7 @@ func newRecord(serviceID, serviceName, ip, machineID string) store.ContainerReco
 					NetworkSettings: &container.NetworkSettings{
 						Networks: map[string]*network.EndpointSettings{
 							// Hardcoded to avoid an import cycle via internal/machine/docker.
-							"uncloud": {IPAddress: ip},
+							"unpack": {IPAddress: ip},
 						},
 					},
 					Config: &container.Config{

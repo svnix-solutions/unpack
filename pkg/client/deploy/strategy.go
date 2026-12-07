@@ -5,11 +5,11 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy/scheduler"
-	"github.com/psviderski/uncloud/pkg/client/operation"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy/scheduler"
+	"github.com/svnix-solutions/unpack/pkg/client/operation"
 )
 
 // Strategy defines how a service should be deployed or updated. Different implementations can provide various

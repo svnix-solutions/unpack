@@ -12,17 +12,17 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/caddyconfig"
-	"github.com/psviderski/uncloud/internal/machine/constants"
-	"github.com/psviderski/uncloud/internal/machine/corroservice"
-	"github.com/psviderski/uncloud/internal/machine/dns"
-	"github.com/psviderski/uncloud/internal/machine/docker"
-	"github.com/psviderski/uncloud/internal/machine/firewall"
-	"github.com/psviderski/uncloud/internal/machine/metrics"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/machine/store"
 	"github.com/psviderski/unregistry"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/caddyconfig"
+	"github.com/svnix-solutions/unpack/internal/machine/constants"
+	"github.com/svnix-solutions/unpack/internal/machine/corroservice"
+	"github.com/svnix-solutions/unpack/internal/machine/dns"
+	"github.com/svnix-solutions/unpack/internal/machine/docker"
+	"github.com/svnix-solutions/unpack/internal/machine/firewall"
+	"github.com/svnix-solutions/unpack/internal/machine/metrics"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -170,7 +170,7 @@ func (cc *clusterController) Run(ctx context.Context) error {
 	// Start the network API server before waiting for the store sync so the machine is reachable on the mesh
 	// during the sync and can serve requests that don't depend on the store.
 	// Assume the management IP can't be changed when the network is running.
-	apiAddr := net.JoinHostPort(cc.state.Network.ManagementIP.String(), strconv.Itoa(constants.UncloudAPIPort))
+	apiAddr := net.JoinHostPort(cc.state.Network.ManagementIP.String(), strconv.Itoa(constants.UnpackAPIPort))
 	listener, err := net.Listen("tcp", apiAddr)
 	if err != nil {
 		return fmt.Errorf("listen API port: %w", err)
@@ -314,7 +314,7 @@ func (cc *clusterController) ensureDockerNetwork(ctx context.Context) error {
 		return fmt.Errorf("wait for Docker daemon: %w", err)
 	}
 
-	if err := cc.dockerCtrl.EnsureUncloudNetwork(
+	if err := cc.dockerCtrl.EnsureUnpackNetwork(
 		ctx,
 		cc.state.Network.Subnet,
 		cc.state.Network.EffectiveMTU(),

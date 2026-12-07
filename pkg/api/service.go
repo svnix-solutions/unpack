@@ -14,7 +14,7 @@ import (
 	"github.com/distribution/reference"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"github.com/psviderski/uncloud/api/pb"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 const (
@@ -79,7 +79,7 @@ type ServiceSpec struct {
 	// Container defines the desired state of each container in the service.
 	Container ContainerSpec
 	// Labels are key-value metadata attached to the service. Unlike container labels, they're not applied to Docker
-	// containers. The "uncloud." key prefix is reserved for labels set by Uncloud.
+	// containers. The "unpack." key prefix is reserved for labels set by Unpack.
 	Labels map[string]string
 	// Mode is the replication mode of the service. Default is ServiceModeReplicated if empty.
 	Mode string
@@ -161,7 +161,7 @@ func (s *ServiceSpec) Validate() error {
 	if err := s.Container.Validate(); err != nil {
 		return err
 	}
-	// We want to allow reserved uncloud. labels in the service spec, because we can't distinguish between user-defined
+	// We want to allow reserved unpack. labels in the service spec, because we can't distinguish between user-defined
 	// in a Compose file and those set by a uc command.
 	if err := ValidateLabelKeys(s.Labels); err != nil {
 		return fmt.Errorf("invalid service labels: %w", err)
@@ -291,7 +291,7 @@ type ContainerSpec struct {
 	Init *bool
 	// Labels are user-defined key-value metadata applied as Docker labels to each container in the service.
 	// Docker labels are immutable so changing them requires recreating the containers.
-	// Keys must not use the reserved "uncloud." prefix.
+	// Keys must not use the reserved "unpack." prefix.
 	Labels map[string]string
 	// LogDriver overrides the default logging driver for the container. Each Docker daemon can have its own default.
 	LogDriver *LogDriver
@@ -462,7 +462,7 @@ func ValidateLabelKeys(labels map[string]string) error {
 	return nil
 }
 
-// ValidateLabels checks that label keys are valid and don't use the reserved Uncloud prefixes. Use it for labels
+// ValidateLabels checks that label keys are valid and don't use the reserved Unpack prefixes. Use it for labels
 // provided by users and for container labels.
 func ValidateLabels(labels map[string]string) error {
 	if err := ValidateLabelKeys(labels); err != nil {

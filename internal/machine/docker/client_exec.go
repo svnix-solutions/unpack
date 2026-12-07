@@ -10,8 +10,8 @@ import (
 	"os/signal"
 
 	"github.com/moby/term"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sys/unix"
 )

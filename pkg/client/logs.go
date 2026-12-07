@@ -9,8 +9,8 @@ import (
 	"slices"
 
 	"github.com/docker/docker/pkg/stringid"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // ServiceLogs streams log entries from all service containers in chronological order based on timestamps.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/cenkalti/backoff/v4"
-	"github.com/psviderski/uncloud/internal/corrosion"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
 )
 
 type Service interface {
@@ -40,10 +40,10 @@ func NewAPIClient(dataDir string) (*corrosion.APIClient, error) {
 	return corro, nil
 }
 
-// WaitReady waits for the Corrosion service to be ready with the uncloud schema applied.
+// WaitReady waits for the Corrosion service to be ready with the unpack schema applied.
 func WaitReady(ctx context.Context, corro *corrosion.APIClient) error {
 	// Corrosion starts serving the API before applying the schema. Query the cluster table with exponential backoff
-	// to check if the uncloud schema has been applied.
+	// to check if the unpack schema has been applied.
 	checkReady := func() error {
 		rows, err := corro.QueryContext(ctx, "SELECT 1 FROM cluster LIMIT 1")
 		if err != nil {

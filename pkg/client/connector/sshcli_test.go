@@ -137,7 +137,7 @@ func TestControlSocketPath(t *testing.T) {
 
 	t.Run("falls back when XDG_RUNTIME_DIR is set but missing", func(t *testing.T) {
 		// WSL2 without systemd sets XDG_RUNTIME_DIR to a path that doesn't exist.
-		t.Setenv("XDG_RUNTIME_DIR", "/nonexistent/uncloud-test-xdg")
+		t.Setenv("XDG_RUNTIME_DIR", "/nonexistent/unpack-test-xdg")
 
 		path := controlSocketPath()
 		assert.NotEmpty(t, path)

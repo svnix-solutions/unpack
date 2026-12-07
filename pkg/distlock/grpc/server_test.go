@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/distlock"
-	distlockgrpc "github.com/psviderski/uncloud/pkg/distlock/grpc"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/distlock"
+	distlockgrpc "github.com/svnix-solutions/unpack/pkg/distlock/grpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/types"
-	"github.com/psviderski/uncloud/internal/gitutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/gitutil"
 )
 
 func TestProcessImageTemplates_Integration(t *testing.T) {

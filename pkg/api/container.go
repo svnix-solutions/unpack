@@ -15,26 +15,26 @@ import (
 )
 
 const (
-	// DockerNetworkName is the name of the Docker network used by uncloud. Keep the value in sync with NetworkName
+	// DockerNetworkName is the name of the Docker network used by unpack. Keep the value in sync with NetworkName
 	// in internal/machine/docker/manager.go.
-	DockerNetworkName = "uncloud"
+	DockerNetworkName = "unpack"
 
-	// LabelReservedPrefix is the prefix of labels reserved for Uncloud that users can't set on services and containers.
-	LabelReservedPrefix = "uncloud."
-	// LabelDaemonReservedPrefix is the prefix of labels reserved for the Uncloud daemon system containers.
-	LabelDaemonReservedPrefix = "uncloudd."
+	// LabelReservedPrefix is the prefix of labels reserved for Unpack that users can't set on services and containers.
+	LabelReservedPrefix = "unpack."
+	// LabelDaemonReservedPrefix is the prefix of labels reserved for the Unpack daemon system containers.
+	LabelDaemonReservedPrefix = "unpackd."
 
-	// LabelDaemonManaged marks system containers as managed by the Uncloud daemon.
-	LabelDaemonManaged = "uncloudd.managed"
+	// LabelDaemonManaged marks system containers as managed by the Unpack daemon.
+	LabelDaemonManaged = "unpackd.managed"
 
-	// LabelManaged marks a service container as managed by Uncloud.
-	LabelManaged      = "uncloud.managed"
-	LabelServiceID    = "uncloud.service.id"
-	LabelServiceName  = "uncloud.service.name"
-	LabelServiceMode  = "uncloud.service.mode"
-	LabelServicePorts = "uncloud.service.ports"
+	// LabelManaged marks a service container as managed by Unpack.
+	LabelManaged      = "unpack.managed"
+	LabelServiceID    = "unpack.service.id"
+	LabelServiceName  = "unpack.service.name"
+	LabelServiceMode  = "unpack.service.mode"
+	LabelServicePorts = "unpack.service.ports"
 	// LabelHook marks a container as a deployment hook. The value indicates the hook type (e.g. LabelHookPreDeploy).
-	LabelHook = "uncloud.service.hook"
+	LabelHook = "unpack.service.hook"
 	// LabelHookPreDeploy indicates that the container is a pre-deploy hook that runs before deploying the service.
 	LabelHookPreDeploy = "pre-deploy"
 )
@@ -138,11 +138,11 @@ func (c *Container) HumanState() (string, error) {
 		c.State.ExitCode, units.HumanDuration(time.Now().UTC().Sub(finishedAt))), nil
 }
 
-// UncloudNetworkIP returns the IP address of the container in the uncloud Docker network.
-func (c *Container) UncloudNetworkIP() netip.Addr {
+// UnpackNetworkIP returns the IP address of the container in the unpack Docker network.
+func (c *Container) UnpackNetworkIP() netip.Addr {
 	network, ok := c.NetworkSettings.Networks[DockerNetworkName]
 	if !ok {
-		// Container is not connected to the uncloud Docker network (could be host network).
+		// Container is not connected to the unpack Docker network (could be host network).
 		return netip.Addr{}
 	}
 
@@ -215,7 +215,7 @@ func (c *ServiceContainer) ServiceName() string {
 
 // AppliedResources returns the resources from the service spec with the CPU and memory limits that Docker currently
 // applies to the container. The applied limits may differ from the spec if an in-place update was interrupted or
-// the container was updated outside of Uncloud.
+// the container was updated outside of Unpack.
 func (c *ServiceContainer) AppliedResources() ContainerResources {
 	resources := c.ServiceSpec.Container.Resources
 	if c.ContainerJSONBase == nil || c.HostConfig == nil {
@@ -317,12 +317,12 @@ func (c *ServiceContainer) UnmarshalJSON(data []byte) error {
 }
 
 // DefaultHealthMonitorPeriod is the default duration (5 seconds) to wait before checking that the container is still
-// running and not restarting. Can be overridden with the UNCLOUD_HEALTH_MONITOR_PERIOD environment variable
+// running and not restarting. Can be overridden with the UNPACK_HEALTH_MONITOR_PERIOD environment variable
 // (e.g. "10s" or "0").
 var DefaultHealthMonitorPeriod = defaultHealthMonitorPeriod()
 
 func defaultHealthMonitorPeriod() time.Duration {
-	if v, ok := os.LookupEnv("UNCLOUD_HEALTH_MONITOR_PERIOD"); ok {
+	if v, ok := os.LookupEnv("UNPACK_HEALTH_MONITOR_PERIOD"); ok {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/docker/go-connections/nat"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestHostPortBindings(t *testing.T) {

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/psviderski/uncloud/internal/corrosion"
-	"github.com/psviderski/uncloud/internal/machine/corroservice"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
+	"github.com/svnix-solutions/unpack/internal/machine/corroservice"
 	"github.com/testcontainers/testcontainers-go"
 )
 
@@ -32,8 +32,8 @@ type Corrosion struct {
 	container *testcontainers.DockerContainer
 }
 
-// Start starts a single-node Corrosion with the same image as uncloudd in a Docker container and waits until
-// it applies the schema. The schema must define the cluster table like the uncloud schema in store.Schema does.
+// Start starts a single-node Corrosion with the same image as unpackd in a Docker container and waits until
+// it applies the schema. The schema must define the cluster table like the unpack schema in store.Schema does.
 // The caller must terminate the returned Corrosion. If Start fails, it removes the container itself.
 func Start(ctx context.Context, schema string) (*Corrosion, error) {
 	cfg := corroservice.Config{

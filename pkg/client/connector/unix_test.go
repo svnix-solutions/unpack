@@ -18,7 +18,7 @@ func TestUnixConnectorReconnectsAfterSocketReplacement(t *testing.T) {
 	// Use a custom pattern instead of t.TempDir() to create a short path for the socket on macOS
 	// because it has a 104 character limit.
 	t.TempDir()
-	dir, err := os.MkdirTemp("", "uncloud-")
+	dir, err := os.MkdirTemp("", "unpack-")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, os.RemoveAll(dir))

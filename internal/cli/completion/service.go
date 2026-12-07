@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/psviderski/uncloud/internal/cli"
 	"github.com/spf13/cobra"
+	"github.com/svnix-solutions/unpack/internal/cli"
 )
 
 func Services(ctx context.Context, uncli *cli.CLI, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {

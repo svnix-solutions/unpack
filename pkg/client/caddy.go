@@ -11,16 +11,16 @@ import (
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/version"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/version"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 const (
 	CaddyServiceName = "caddy"
-	// CaddyImage is the Uncloud Caddy image that is deployed by default. It includes the Uncloud storage module for
+	// CaddyImage is the Unpack Caddy image that is deployed by default. It includes the Unpack storage module for
 	// sharing TLS certificates across machines: https://github.com/unlabs-dev/caddy-uncloud
 	CaddyImage = "ghcr.io/unlabs-dev/caddy-uncloud"
 	// DefaultCaddyConfig is the default global Caddyfile. It must be compatible with all versions of CaddyImage allowed
@@ -28,12 +28,12 @@ const (
 	DefaultCaddyConfig = "{\n\tstorage uncloud\n}"
 	// CaddyStorageFileSystem is the name of the default Caddy storage module that stores TLS assets locally.
 	CaddyStorageFileSystem = "file_system"
-	// CaddyStorageUncloud is the name of the Caddy storage module that stores TLS assets in the cluster.
-	CaddyStorageUncloud = "uncloud"
-	// MinCaddyDaemonVersion is the minimum daemon version required for 'uc caddy deploy'. Older daemons don't store
+	// CaddyStorageUnpack is the name of the Caddy storage module that stores TLS assets in the cluster.
+	CaddyStorageUnpack = "uncloud"
+	// MinCaddyDaemonVersion is the minimum daemon version required for 'unpack caddy deploy'. Older daemons don't store
 	// service labels that mark the service as managed by this command. Distributed locks were introduced in 0.21.0,
 	// which is the minimum required by the cluster storage even on machines that don't run the Caddy service.
-	MinCaddyDaemonVersion = "0.22.0"
+	MinCaddyDaemonVersion = "0.1.0"
 
 	// officialCaddyImage is the official Caddy Docker image on Docker Hub: https://hub.docker.com/_/caddy
 	officialCaddyImage = "docker.io/library/caddy"
@@ -92,7 +92,7 @@ func (c *CaddyClient) Config(ctx context.Context, opts CaddyConfigOptions) (api.
 // CaddyImage with DefaultCaddyConfig to all machines.
 type CaddyDeploymentOptions struct {
 	// Image defaults to the latest version of CaddyImage. A non-empty value is marked as custom.
-	// Custom images must include curl and start Caddy with /etc/caddy/Caddyfile. They must also include the Uncloud
+	// Custom images must include curl and start Caddy with /etc/caddy/Caddyfile. They must also include the Unpack
 	// storage module if the config uses 'storage uncloud'.
 	Image string
 	// Config is the global Caddyfile. Nil means DefaultCaddyConfig. Any other value, even empty, is marked as custom.
@@ -164,7 +164,8 @@ func (c *CaddyClient) NewDeployment(ctx context.Context, opts CaddyDeploymentOpt
 					ContainerPath: "/run/caddy",
 				},
 				{
-					VolumeName:    "uncloud-api",
+					VolumeName: "unpack-api",
+					// Where the storage module in CaddyImage looks for the socket.
 					ContainerPath: "/run/uncloud/api",
 					ReadOnly:      true,
 				},
@@ -199,25 +200,25 @@ func (c *CaddyClient) NewDeployment(ctx context.Context, opts CaddyDeploymentOpt
 				Name: "data",
 				Type: api.VolumeTypeBind,
 				BindOptions: &api.BindOptions{
-					HostPath: "/var/lib/uncloud/caddy",
+					HostPath: "/var/lib/unpack/caddy",
 				},
 			},
 			{
 				Name: "run",
 				Type: api.VolumeTypeBind,
 				BindOptions: &api.BindOptions{
-					HostPath:       "/run/uncloud/caddy",
+					HostPath:       "/run/unpack/caddy",
 					CreateHostPath: true,
 				},
 			},
-			// Bind the Uncloud API socket so caddy.storage.uncloud module can use it to store assets in the cluster.
+			// Bind the Unpack API socket so caddy.storage.uncloud module can use it to store assets in the cluster.
 			{
-				Name: "uncloud-api",
+				Name: "unpack-api",
 				Type: api.VolumeTypeBind,
 				BindOptions: &api.BindOptions{
 					// Mount the parent directory that contains the socket so it lets the container see a replacement
-					// socket after the Uncloud daemon restarts (in case it doesn't use a systemd-activated socket).
-					HostPath: "/run/uncloud/api",
+					// socket after the Unpack daemon restarts (in case it doesn't use a systemd-activated socket).
+					HostPath: "/run/unpack/api",
 				},
 			},
 		},
@@ -249,8 +250,8 @@ func (c *CaddyClient) CheckDaemonVersions(ctx context.Context) error {
 	}
 
 	if outdated := outdatedCaddyDaemons(machines); len(outdated) > 0 {
-		return fmt.Errorf("deploying Caddy requires Uncloud daemon %s or newer on all machines, upgrade these "+
-			"machines and try again: %s. See https://github.com/psviderski/uncloud/releases/latest",
+		return fmt.Errorf("deploying Caddy requires Unpack daemon %s or newer on all machines, upgrade these "+
+			"machines and try again: %s. See https://github.com/svnix-solutions/unpack/releases/latest",
 			MinCaddyDaemonVersion, strings.Join(outdated, ", "))
 	}
 	return nil
@@ -323,13 +324,13 @@ func imageName(image string) string {
 	return named.Name()
 }
 
-// validateCaddyImageStorage rejects the official Caddy image with a config that uses the Uncloud storage module
+// validateCaddyImageStorage rejects the official Caddy image with a config that uses the Unpack storage module
 // because it doesn't include this module. Otherwise, a new container could start from the previously saved Caddyfile
 // and pass its health check, but its routes would stop updating as Caddy would reject the new config.
 func validateCaddyImageStorage(image, config string) error {
-	if imageName(image) == officialCaddyImage && CaddyStorageModule(config) == CaddyStorageUncloud {
+	if imageName(image) == officialCaddyImage && CaddyStorageModule(config) == CaddyStorageUnpack {
 		return fmt.Errorf("official Caddy image '%s' doesn't support 'storage uncloud' in the global Caddy config: "+
-			"use an image that includes the Uncloud storage module or a Caddyfile without this option. "+
+			"use an image that includes the Unpack storage module or a Caddyfile without this option. "+
 			"See %s/concepts/ingress/cluster-storage-for-caddy", image, version.DocsURL)
 	}
 	return nil

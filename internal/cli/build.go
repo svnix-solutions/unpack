@@ -14,8 +14,8 @@ import (
 	composeapi "github.com/docker/compose/v2/pkg/api"
 	composev2 "github.com/docker/compose/v2/pkg/compose"
 	"github.com/docker/compose/v2/pkg/progress"
-	"github.com/psviderski/uncloud/pkg/client"
-	"github.com/psviderski/uncloud/pkg/client/compose"
+	"github.com/svnix-solutions/unpack/pkg/client"
+	"github.com/svnix-solutions/unpack/pkg/client/compose"
 )
 
 // BuildServicesOptions contains options for building services in a Compose project.

@@ -14,10 +14,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 	"github.com/distribution/reference"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy/scheduler"
-	"github.com/psviderski/uncloud/pkg/client/operation"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy/scheduler"
+	"github.com/svnix-solutions/unpack/pkg/client/operation"
 )
 
 type Client interface {

@@ -12,8 +12,8 @@ import (
 	"github.com/compose-spec/compose-go/v2/transform"
 	"github.com/compose-spec/compose-go/v2/tree"
 	"github.com/compose-spec/compose-go/v2/types"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 var registerComposeOverrides sync.Once
@@ -92,7 +92,7 @@ func LoadProjectFromContent(
 	ctx context.Context, content string, opts ...composecli.ProjectOptionsFn,
 ) (*types.Project, error) {
 	// Create a temporary directory for the compose file.
-	tmpDir, err := os.MkdirTemp("", "uncloud-compose-*")
+	tmpDir, err := os.MkdirTemp("", "unpack-compose-*")
 	if err != nil {
 		return nil, fmt.Errorf("create temporary directory: %w", err)
 	}

@@ -5,7 +5,7 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/psviderski/uncloud/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/secret"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 

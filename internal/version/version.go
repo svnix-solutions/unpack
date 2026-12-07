@@ -12,12 +12,11 @@ import (
 )
 
 const (
-	modulePath = "github.com/psviderski/uncloud"
+	modulePath = "github.com/svnix-solutions/unpack"
 	devVersion = "999.0.0-dev"
 
-	WebsiteURL = "https://uncloud.run"
-	DocsURL    = "https://uncloud.run/docs"
-	DiscordURL = "https://uncloud.run/discord"
+	WebsiteURL = "https://github.com/svnix-solutions/unpack"
+	DocsURL    = "https://github.com/svnix-solutions/unpack#readme"
 )
 
 // Build-time metadata injected via -ldflags by GoReleaser (see .goreleaser.yaml).
@@ -30,8 +29,8 @@ var (
 	builtBy string
 )
 
-// String returns the Uncloud version of this binary. It's the version injected at build time, the version of
-// the Uncloud module if another module uses it as a dependency, or devVersion for development builds.
+// String returns the Unpack version of this binary. It's the version injected at build time, the version of
+// the Unpack module if another module uses it as a dependency, or devVersion for development builds.
 func String() string {
 	if version != "" {
 		return version
@@ -50,8 +49,8 @@ var dependencyVersion = sync.OnceValue(func() string {
 	return moduleVersion(info)
 })
 
-// moduleVersion returns the version of the Uncloud module without the "v" prefix if the main module in info uses it
-// as a dependency. It returns an empty string if Uncloud is the main module or is replaced with a local directory.
+// moduleVersion returns the version of the Unpack module without the "v" prefix if the main module in info uses it
+// as a dependency. It returns an empty string if Unpack is the main module or is replaced with a local directory.
 func moduleVersion(info *debug.BuildInfo) string {
 	for _, dep := range info.Deps {
 		if dep.Path != modulePath {
@@ -70,7 +69,7 @@ func moduleVersion(info *debug.BuildInfo) string {
 	return ""
 }
 
-// Info holds version and build metadata for an Uncloud binary.
+// Info holds version and build metadata for an Unpack binary.
 type Info struct {
 	Version   string
 	GitCommit string

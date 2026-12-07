@@ -10,11 +10,11 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/psviderski/uncloud/internal/cli/config"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/internal/fs"
-	"github.com/psviderski/uncloud/pkg/client"
-	"github.com/psviderski/uncloud/pkg/client/connector"
+	"github.com/svnix-solutions/unpack/internal/cli/config"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/internal/fs"
+	"github.com/svnix-solutions/unpack/pkg/client"
+	"github.com/svnix-solutions/unpack/pkg/client/connector"
 )
 
 // ConnectOptions configures the behavior of cluster connection attempts.

@@ -11,12 +11,12 @@ import (
 	"github.com/docker/compose/v2/pkg/progress"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/pkg/jsonmessage"
-	"github.com/psviderski/uncloud/api/pb"
-	cliprogress "github.com/psviderski/uncloud/internal/cli/progress"
-	"github.com/psviderski/uncloud/internal/docker"
-	machinedocker "github.com/psviderski/uncloud/internal/machine/docker"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	cliprogress "github.com/svnix-solutions/unpack/internal/cli/progress"
+	"github.com/svnix-solutions/unpack/internal/docker"
+	machinedocker "github.com/svnix-solutions/unpack/internal/machine/docker"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -142,7 +142,7 @@ func (cli *Client) pullImageWithProgress(ctx context.Context, image, machineName
 	opts := machinedocker.PullOptions{}
 	// Try to retrieve the authentication token for the image from the default local Docker config file.
 	if encodedAuth, err := docker.RetrieveLocalDockerRegistryAuth(image); err == nil {
-		// If RegistryAuth is empty, Uncloud daemon will try to retrieve the credentials from its own Docker config.
+		// If RegistryAuth is empty, Unpack daemon will try to retrieve the credentials from its own Docker config.
 		opts.RegistryAuth = encodedAuth
 	}
 

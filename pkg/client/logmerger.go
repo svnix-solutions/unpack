@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // logMergerMaxInFlightPerStream limits how many entries each input stream can have in the processing queue before being

@@ -7,18 +7,18 @@ import (
 	"strings"
 
 	"github.com/miekg/dns"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/store"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// uncloudDNSKey stores the cluster domain.
-const uncloudDNSKey = "uncloud_dns"
+// unpackDNSKey stores the cluster domain.
+const unpackDNSKey = "unpack_dns"
 
-type uncloudDNSDomain struct {
+type unpackDNSDomain struct {
 	Name string
 }
 
@@ -35,11 +35,11 @@ func (c *Cluster) GetDomain(ctx context.Context, _ *emptypb.Empty) (*pb.Domain, 
 	return &pb.Domain{Name: domain.Name, Reserved: proto.Bool(false)}, nil
 }
 
-func (c *Cluster) storedDomain(ctx context.Context) (uncloudDNSDomain, error) {
-	var domain uncloudDNSDomain
+func (c *Cluster) storedDomain(ctx context.Context) (unpackDNSDomain, error) {
+	var domain unpackDNSDomain
 	var domainJSON []byte
 
-	if err := c.store.Get(ctx, uncloudDNSKey, &domainJSON); err != nil {
+	if err := c.store.Get(ctx, unpackDNSKey, &domainJSON); err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return domain, status.Errorf(codes.NotFound, "domain not found")
 		}
@@ -73,7 +73,7 @@ func (c *Cluster) SetDomain(ctx context.Context, req *pb.SetDomainRequest) (*emp
 	}
 	if name == "" {
 		if err == nil {
-			if err := c.store.Delete(ctx, uncloudDNSKey); err != nil {
+			if err := c.store.Delete(ctx, unpackDNSKey); err != nil {
 				return nil, status.Errorf(codes.Internal, "unset cluster domain: %v", err)
 			}
 		}
@@ -83,12 +83,12 @@ func (c *Cluster) SetDomain(ctx context.Context, req *pb.SetDomainRequest) (*emp
 		return nil, status.Error(codes.AlreadyExists, "cluster domain already configured")
 	}
 
-	domain := uncloudDNSDomain{Name: name}
+	domain := unpackDNSDomain{Name: name}
 	domainJSON, err := json.Marshal(domain)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "marshal set domain for store: %v", err)
 	}
-	if err = c.store.Put(ctx, uncloudDNSKey, domainJSON); err != nil {
+	if err = c.store.Put(ctx, unpackDNSKey, domainJSON); err != nil {
 		return nil, status.Errorf(codes.Internal, "store set domain: %v", err)
 	}
 

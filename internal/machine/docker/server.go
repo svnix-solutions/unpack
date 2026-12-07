@@ -40,10 +40,10 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/dns"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/dns"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/pkg/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -473,7 +473,7 @@ func (s *Server) CreateVolume(ctx context.Context, req *pb.CreateVolumeRequest) 
 		return nil, status.Errorf(codes.InvalidArgument, "unmarshal options: %v", err)
 	}
 
-	// Always add the managed label to the volume to indicate that it is managed by Uncloud.
+	// Always add the managed label to the volume to indicate that it is managed by Unpack.
 	if opts.Labels == nil {
 		opts.Labels = make(map[string]string)
 	}
@@ -590,7 +590,7 @@ func (s *Server) CreateServiceContainer(
 	// Inject the machine ID if available
 	if s.machineID != nil {
 		if machineID := s.machineID(); machineID != "" {
-			envVars["UNCLOUD_MACHINE_ID"] = machineID
+			envVars["UNPACK_MACHINE_ID"] = machineID
 		}
 	}
 
@@ -724,7 +724,7 @@ func (s *Server) CreateServiceContainer(
 		config.Cmd = spec.PreDeploy.Command
 
 		maps.Copy(envVars, spec.PreDeploy.Env)
-		envVars["UNCLOUD_HOOK_PRE_DEPLOY"] = "true"
+		envVars["UNPACK_HOOK_PRE_DEPLOY"] = "true"
 		config.Env = envVars.ToSlice()
 
 		if spec.PreDeploy.Privileged != nil {
@@ -1321,7 +1321,7 @@ func (s *Server) receiveExecConfig(stream pb.Docker_ExecContainerServer) (*pb.Ex
 		return nil, api.ExecOptions{}, status.Error(codes.InvalidArgument, "first message must contain exec config")
 	}
 
-	// Unmarshal the Uncloud's execOpts
+	// Unmarshal the Unpack's execOpts
 	var execOpts api.ExecOptions
 	if err := json.Unmarshal(execConfig.Options, &execOpts); err != nil {
 		return nil, api.ExecOptions{}, status.Errorf(codes.InvalidArgument, "unmarshal exec config: %v", err)

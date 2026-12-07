@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 const journalctl = "journalctl"

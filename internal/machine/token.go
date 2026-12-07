@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/psviderski/uncloud/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/secret"
 )
 
 const (

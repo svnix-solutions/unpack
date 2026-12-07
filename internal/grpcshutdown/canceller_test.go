@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/psviderski/uncloud/internal/grpcshutdown"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/internal/grpcshutdown"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"

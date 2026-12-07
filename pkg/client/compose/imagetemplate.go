@@ -8,7 +8,7 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/distribution/reference"
-	"github.com/psviderski/uncloud/internal/gitutil"
+	"github.com/svnix-solutions/unpack/internal/gitutil"
 )
 
 const (

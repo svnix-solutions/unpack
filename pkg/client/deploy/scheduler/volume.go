@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	mapset "github.com/deckarep/golang-set/v2"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // VolumeScheduler determines what missing volumes should be created and where for a multi-service deployment.
@@ -86,7 +86,7 @@ func NewVolumeScheduler(state *ClusterState, specs []api.ServiceSpec) (*VolumeSc
 					return nil, fmt.Errorf("volume '%s' specification does not match the existing volume "+
 						"on machine '%s'. Use a different volume name or adjust the volume options to match "+
 						"the existing volume. You can also remove the existing volume from the machine(s) with "+
-						"'uc volume rm' (WARNING: the data will be lost) and run the deployment again to create "+
+						"'unpack volume rm' (WARNING: the data will be lost) and run the deployment again to create "+
 						"a new volume with the correct specification", vol.Name, machine.Info.Name)
 				}
 

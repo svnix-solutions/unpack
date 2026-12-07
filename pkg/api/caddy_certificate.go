@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/mholt/acmez/v3/acme"
-	"github.com/psviderski/uncloud/api/pb"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 // IssuedCertificate describes a certificate in Caddy's managed certificate storage.

@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
-	"github.com/psviderski/uncloud/internal/fs"
+	"github.com/svnix-solutions/unpack/internal/fs"
 )
 
 const (
-	DefaultUser       = "uncloud"
+	DefaultUser       = "unpack"
 	DefaultGossipPort = 51001
 	DefaultAPIPort    = 51002
 )

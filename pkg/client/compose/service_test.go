@@ -16,9 +16,9 @@ import (
 	"github.com/docker/go-units"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestServiceSpecFromCompose(t *testing.T) {
@@ -1019,7 +1019,7 @@ func TestServiceSpecFromCompose_InvalidServiceLabels(t *testing.T) {
 		wantErr string
 	}{
 		{name: "reserved prefix", label: api.LabelManaged, wantErr: "reserved prefix"},
-		{name: "reserved daemon prefix", label: "uncloudd.foo", wantErr: "reserved prefix"},
+		{name: "reserved daemon prefix", label: "unpackd.foo", wantErr: "reserved prefix"},
 		{name: "managed service", label: api.LabelReservedPrefix + "service.managed", wantErr: "reserved prefix"},
 		{name: "whitespace in key", label: "my label", wantErr: "must not contain whitespace"},
 	}
@@ -1478,19 +1478,19 @@ services:
 }
 
 func TestServiceSpecFromCompose_RuntimeTemplates(t *testing.T) {
-	t.Setenv("UNCLOUD_TEST_TEMPLATE_ROOT", "uncloud-test")
+	t.Setenv("UNPACK_TEST_TEMPLATE_ROOT", "unpack-test")
 
 	project, err := LoadProjectFromContent(context.Background(), `
 services:
   short:
     image: busybox:latest
     volumes:
-      - "/var/lib/${UNCLOUD_TEST_TEMPLATE_ROOT}/{{.Container.Name}}:/data/{{.Container.Name}}:ro"
+      - "/var/lib/${UNPACK_TEST_TEMPLATE_ROOT}/{{.Container.Name}}:/data/{{.Container.Name}}:ro"
   long:
     image: busybox:latest
     volumes:
       - type: bind
-        source: "/var/lib/${UNCLOUD_TEST_TEMPLATE_ROOT}/{{.Container.Name}}"
+        source: "/var/lib/${UNPACK_TEST_TEMPLATE_ROOT}/{{.Container.Name}}"
         target: "/data/{{.Container.Name}}"
         read_only: true
         bind:
@@ -1506,7 +1506,7 @@ services:
 	for _, spec := range []api.ServiceSpec{shortSpec, longSpec} {
 		require.Len(t, spec.Volumes, 1)
 		require.NotNil(t, spec.Volumes[0].BindOptions)
-		assert.Equal(t, "/var/lib/uncloud-test/{{.Container.Name}}", spec.Volumes[0].BindOptions.HostPath)
+		assert.Equal(t, "/var/lib/unpack-test/{{.Container.Name}}", spec.Volumes[0].BindOptions.HostPath)
 		assert.True(t, spec.Volumes[0].BindOptions.CreateHostPath)
 		require.Len(t, spec.Container.VolumeMounts, 1)
 		assert.Equal(t, "/data/{{.Container.Name}}", spec.Container.VolumeMounts[0].ContainerPath)

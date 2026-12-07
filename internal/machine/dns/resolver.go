@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/machine/store"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
 )
 
 // ClusterResolver implements Resolver by tracking containers in the cluster and resolving service names
@@ -105,9 +105,9 @@ func (r *ClusterResolver) updateServiceIPs(containers []store.ContainerRecord) {
 			continue
 		}
 
-		ip := record.Container.UncloudNetworkIP()
+		ip := record.Container.UnpackNetworkIP()
 		if !ip.IsValid() {
-			// Container is not connected to the uncloud Docker network (could be host network).
+			// Container is not connected to the unpack Docker network (could be host network).
 			continue
 		}
 

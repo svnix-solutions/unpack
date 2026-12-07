@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/psviderski/uncloud/api/pb"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 // ValidateMachineName checks that a machine name is a lowercase DNS label and doesn't conflict with

@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/psviderski/uncloud/internal/fs"
-	"github.com/psviderski/uncloud/internal/machine/store"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/internal/fs"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 const (
 	CaddyServiceName = "caddy"
-	CaddyGroup       = "uncloud"
-	VerifyPath       = "/.uncloud-verify"
+	CaddyGroup       = "unpack"
+	VerifyPath       = "/.unpack-verify"
 	// periodicReconciliationInterval is the interval at which the controller reconciles the Caddyfile
 	// even if no container changes are observed.
 	periodicReconciliationInterval = 30 * time.Second
@@ -41,7 +41,7 @@ type Controller struct {
 	client        *CaddyAdminClient
 	store         *store.Store
 	log           *slog.Logger
-	// Tests use their own group so they can exercise real file publication without the daemon's uncloud group.
+	// Tests use their own group so they can exercise real file publication without the daemon's unpack group.
 	fileGroup string
 	// lastFingerprint records the healthy application-container inputs used for the last full Caddyfile that was
 	// successfully loaded into Caddy and saved to disk. It excludes the Caddy container, whose identity, start time,
@@ -276,7 +276,7 @@ func fingerprintContainers(containers []store.ContainerRecord) []containerFinger
 		ports, _ := cr.Container.ServicePorts()
 		fingerprints[i] = containerFingerprint{
 			ID:          cr.Container.ID,
-			IP:          cr.Container.UncloudNetworkIP(),
+			IP:          cr.Container.UnpackNetworkIP(),
 			Ports:       ports,
 			CaddyConfig: cr.Container.ServiceSpec.CaddyConfig(),
 		}

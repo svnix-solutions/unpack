@@ -8,9 +8,9 @@ import (
 	"github.com/docker/compose/v2/pkg/progress"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/pkg/stringid"
-	cliprogress "github.com/psviderski/uncloud/internal/cli/progress"
-	"github.com/psviderski/uncloud/internal/cli/tui"
-	"github.com/psviderski/uncloud/pkg/api"
+	cliprogress "github.com/svnix-solutions/unpack/internal/cli/progress"
+	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // ContainerHealthError indicates that a service container failed to become healthy during deployment.
@@ -228,7 +228,7 @@ func (o *ReplaceContainerOperation) Execute(ctx context.Context, cli Client) err
 
 			healthErr := fmt.Errorf(
 				"new container '%s' failed to become healthy: %w. "+
-					"It's stopped and available for inspection. View logs with 'uc logs %s'",
+					"It's stopped and available for inspection. View logs with 'unpack logs %s'",
 				newCtr, err, newCtr,
 			)
 

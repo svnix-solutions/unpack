@@ -6,14 +6,14 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/psviderski/uncloud/client"
+	"github.com/svnix-solutions/unpack/client"
 	"golang.org/x/net/proxy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// TCPConnector establishes a connection to the Uncloud API through a direct TCP connection.
+// TCPConnector establishes a connection to the Unpack API through a direct TCP connection.
 type TCPConnector struct {
 	apiAddr netip.AddrPort
 }
@@ -38,7 +38,7 @@ func (c *TCPConnector) Connect(_ context.Context) (*grpc.ClientConn, error) {
 		}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("create Uncloud API client: %w", err)
+		return nil, fmt.Errorf("create Unpack API client: %w", err)
 	}
 	return conn, nil
 }

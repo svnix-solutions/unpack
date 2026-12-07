@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/distlock"
+	"github.com/svnix-solutions/unpack/pkg/distlock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"

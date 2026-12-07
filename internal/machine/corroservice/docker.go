@@ -15,14 +15,14 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
-	"github.com/psviderski/uncloud/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 const (
-	// Image is the Corrosion image pinned to the uncloudd version.
+	// Image is the Corrosion image pinned to the unpackd version.
 	Image = "ghcr.io/unlabs-dev/corrosion:2026.6.15"
 	// ContainerName is the name of the managed Corrosion container.
-	ContainerName = "uncloud-corrosion"
+	ContainerName = "unpack-corrosion"
 
 	// systemdStartTimeoutExtension is the duration of each systemd service start timeout extension that prevents
 	// a slow image pull from exceeding the start timeout (TimeoutStartSec). Extensions are a no-op if Corrosion
@@ -147,7 +147,7 @@ func (s *DockerService) containerConfig() *container.Config {
 func (s *DockerService) hostConfig() *container.HostConfig {
 	return &container.HostConfig{
 		NetworkMode: network.NetworkHost,
-		// Use unless-stopped so uncloudd-initiated stops are honoured.
+		// Use unless-stopped so unpackd-initiated stops are honoured.
 		RestartPolicy: container.RestartPolicy{
 			Name: container.RestartPolicyUnlessStopped,
 		},

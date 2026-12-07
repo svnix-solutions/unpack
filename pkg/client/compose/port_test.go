@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/compose-spec/compose-go/v2/types"
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestConvertStandardPortsToPortSpecs(t *testing.T) {

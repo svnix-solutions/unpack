@@ -11,10 +11,10 @@ import (
 	"github.com/compose-spec/compose-go/v2/graph"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/docker/api/types/volume"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/client/deploy"
-	"github.com/psviderski/uncloud/pkg/client/deploy/scheduler"
-	"github.com/psviderski/uncloud/pkg/client/operation"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy"
+	"github.com/svnix-solutions/unpack/pkg/client/deploy/scheduler"
+	"github.com/svnix-solutions/unpack/pkg/client/operation"
 )
 
 type Client interface {

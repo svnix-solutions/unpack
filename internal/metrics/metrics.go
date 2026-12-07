@@ -1,4 +1,4 @@
-// Package metrics declares all metrics Uncloud uses.
+// Package metrics declares all metrics Unpack uses.
 package metrics
 
 import (
@@ -8,7 +8,7 @@ import (
 
 var (
 	Version = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: Namespace, Subsystem: "uncloudd",
+		Namespace: Namespace, Subsystem: "unpackd",
 		Name: "build_info",
 		Help: "Build information.",
 	}, []string{"version"})
@@ -32,4 +32,4 @@ func Status(err error) string {
 	return Ok
 }
 
-const Namespace = "uncloud"
+const Namespace = "unpack"

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/psviderski/uncloud/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 func TestParseUnixTimestamp(t *testing.T) {
@@ -80,9 +80,9 @@ func TestEntry(t *testing.T) {
 	}{
 		{
 			name:      "valid entry",
-			input:     "1769188773.687500 uncloudd[332455]: INFO  Starting daemon.",
+			input:     "1769188773.687500 unpackd[332455]: INFO  Starting daemon.",
 			timestamp: time.Unix(1769188773, 687500000),
-			message:   "uncloudd[332455]: INFO  Starting daemon.\n",
+			message:   "unpackd[332455]: INFO  Starting daemon.\n",
 		},
 		{
 			name:      "unparseable timestamp keeps full line as message",
@@ -126,7 +126,7 @@ func TestLogs(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	ch, err := Logs(ctx, "uncloud", api.ServiceLogsOptions{})
+	ch, err := Logs(ctx, "unpack", api.ServiceLogsOptions{})
 	require.NoError(t, err)
 
 	i := 0
@@ -143,7 +143,7 @@ func TestLogs(t *testing.T) {
 	ctx, cancel = context.WithCancel(ctx)
 	go func() { time.Sleep(1 * time.Second); cancel() }()
 
-	ch, err = Logs(ctx, "uncloud", api.ServiceLogsOptions{Tail: 3})
+	ch, err = Logs(ctx, "unpack", api.ServiceLogsOptions{Tail: 3})
 	require.NoError(t, err)
 
 	i = 0
@@ -165,7 +165,7 @@ func TestLogs_TimeFilters(t *testing.T) {
 		return exec.CommandContext(ctx, "/usr/bin/tail", "testdata/logs")
 	}
 
-	ch, err := Logs(context.Background(), "uncloud", api.ServiceLogsOptions{
+	ch, err := Logs(context.Background(), "unpack", api.ServiceLogsOptions{
 		Since: "2026-07-01T10:30:45.123456789+10:00",
 		Until: "2026-07-01T01:30:45Z",
 	})
@@ -173,18 +173,18 @@ func TestLogs_TimeFilters(t *testing.T) {
 	for range ch {
 	}
 	assert.Equal(t, []string{
-		"-u", "uncloud", "--no-hostname", "-n", "0", "-o", "short-unix",
+		"-u", "unpack", "--no-hostname", "-n", "0", "-o", "short-unix",
 		"-S", "2026-07-01 00:30:45.123456 UTC",
 		"-U", "2026-07-01 01:30:45 UTC",
 	}, args)
 
 	// Older clients and SDK callers can still pass journalctl's native filters.
-	ch, err = Logs(context.Background(), "uncloud", api.ServiceLogsOptions{Since: "1h ago", Until: "today"})
+	ch, err = Logs(context.Background(), "unpack", api.ServiceLogsOptions{Since: "1h ago", Until: "today"})
 	require.NoError(t, err)
 	for range ch {
 	}
 	assert.Equal(t, []string{
-		"-u", "uncloud", "--no-hostname", "-n", "0", "-o", "short-unix",
+		"-u", "unpack", "--no-hostname", "-n", "0", "-o", "short-unix",
 		"-S", "1h ago", "-U", "today",
 	}, args)
 }

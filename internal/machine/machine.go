@@ -21,32 +21,32 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/docker/docker/client"
 	"github.com/docker/go-connections/sockets"
-	"github.com/psviderski/uncloud/api/pb"
-	"github.com/psviderski/uncloud/internal/corrosion"
-	"github.com/psviderski/uncloud/internal/docker"
-	"github.com/psviderski/uncloud/internal/fs"
-	"github.com/psviderski/uncloud/internal/grpcshutdown"
-	"github.com/psviderski/uncloud/internal/grpcversion"
-	"github.com/psviderski/uncloud/internal/journal"
-	apiproxy "github.com/psviderski/uncloud/internal/machine/api/proxy"
-	"github.com/psviderski/uncloud/internal/machine/caddyconfig"
-	"github.com/psviderski/uncloud/internal/machine/caddystorage"
-	"github.com/psviderski/uncloud/internal/machine/cluster"
-	"github.com/psviderski/uncloud/internal/machine/constants"
-	"github.com/psviderski/uncloud/internal/machine/corroservice"
-	"github.com/psviderski/uncloud/internal/machine/dns"
-	machinedocker "github.com/psviderski/uncloud/internal/machine/docker"
-	"github.com/psviderski/uncloud/internal/machine/metrics"
-	"github.com/psviderski/uncloud/internal/machine/network"
-	"github.com/psviderski/uncloud/internal/machine/osinfo"
-	"github.com/psviderski/uncloud/internal/machine/store"
-	"github.com/psviderski/uncloud/internal/secret"
-	"github.com/psviderski/uncloud/internal/version"
-	"github.com/psviderski/uncloud/pkg/api"
-	"github.com/psviderski/uncloud/pkg/distlock"
-	distlockgrpc "github.com/psviderski/uncloud/pkg/distlock/grpc"
 	"github.com/psviderski/unregistry"
 	"github.com/siderolabs/grpc-proxy/proxy"
+	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/corrosion"
+	"github.com/svnix-solutions/unpack/internal/docker"
+	"github.com/svnix-solutions/unpack/internal/fs"
+	"github.com/svnix-solutions/unpack/internal/grpcshutdown"
+	"github.com/svnix-solutions/unpack/internal/grpcversion"
+	"github.com/svnix-solutions/unpack/internal/journal"
+	apiproxy "github.com/svnix-solutions/unpack/internal/machine/api/proxy"
+	"github.com/svnix-solutions/unpack/internal/machine/caddyconfig"
+	"github.com/svnix-solutions/unpack/internal/machine/caddystorage"
+	"github.com/svnix-solutions/unpack/internal/machine/cluster"
+	"github.com/svnix-solutions/unpack/internal/machine/constants"
+	"github.com/svnix-solutions/unpack/internal/machine/corroservice"
+	"github.com/svnix-solutions/unpack/internal/machine/dns"
+	machinedocker "github.com/svnix-solutions/unpack/internal/machine/docker"
+	"github.com/svnix-solutions/unpack/internal/machine/metrics"
+	"github.com/svnix-solutions/unpack/internal/machine/network"
+	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
+	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/internal/secret"
+	"github.com/svnix-solutions/unpack/internal/version"
+	"github.com/svnix-solutions/unpack/pkg/api"
+	"github.com/svnix-solutions/unpack/pkg/distlock"
+	distlockgrpc "github.com/svnix-solutions/unpack/pkg/distlock/grpc"
 	"golang.org/x/sync/errgroup"
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"google.golang.org/grpc"
@@ -60,16 +60,17 @@ import (
 const (
 	// DefaultMachineAPISockPath is the default path to the Unix socket for API requests handled directly by this
 	// machine.
-	DefaultMachineAPISockPath = "/run/uncloud/machine.sock"
+	DefaultMachineAPISockPath = "/run/unpack/machine.sock"
 	// DefaultClusterAPISockPath is the default path to the Unix socket for the client-facing API that routes requests
 	// across the cluster.
-	DefaultClusterAPISockPath = "/run/uncloud/api/uncloud.sock"
-	DefaultSockGroup          = "uncloud"
+	// The file keeps its Uncloud name because the Caddy storage module looks for it.
+	DefaultClusterAPISockPath = "/run/unpack/api/uncloud.sock"
+	DefaultSockGroup          = "unpack"
 	// DefaultCaddyAdminSockPath is the default path to the Caddy admin socket for validating the generated Caddy
 	// reverse proxy configuration.
-	DefaultCaddyAdminSockPath = "/run/uncloud/caddy/admin.sock"
+	DefaultCaddyAdminSockPath = "/run/unpack/caddy/admin.sock"
 	// DefaultCorrosionRunDir is the default runtime directory for the Corrosion service.
-	DefaultCorrosionRunDir = "/run/uncloud/corrosion"
+	DefaultCorrosionRunDir = "/run/unpack/corrosion"
 
 	// apiStreamsGracePeriod is how long open API streams can run on shutdown before they're cancelled.
 	apiStreamsGracePeriod = 5 * time.Second
@@ -78,7 +79,7 @@ const (
 )
 
 type Config struct {
-	// DataDir is the directory where the machine stores its persistent state. Default is /var/lib/uncloud.
+	// DataDir is the directory where the machine stores its persistent state. Default is /var/lib/unpack.
 	DataDir string
 	// MachineAPISockPath is the path to the Unix socket for API requests handled directly by this machine.
 	MachineAPISockPath string
@@ -117,7 +118,7 @@ func (c *Config) SetDefaults() (*Config, error) {
 	cfg := *c
 
 	if cfg.DataDir == "" {
-		cfg.DataDir = "/var/lib/uncloud"
+		cfg.DataDir = "/var/lib/unpack"
 	}
 	if cfg.MachineAPISockPath == "" {
 		cfg.MachineAPISockPath = DefaultMachineAPISockPath
@@ -289,7 +290,7 @@ func NewMachine(config *Config) (*Machine, error) {
 
 	// Init the client-facing API server that routes requests to local or remote machines.
 	mapper := apiproxy.NewCorrosionMapper(corroStore)
-	proxyDirector := apiproxy.NewDirector(config.MachineAPISockPath, constants.UncloudAPIPort, mapper)
+	proxyDirector := apiproxy.NewDirector(config.MachineAPISockPath, constants.UnpackAPIPort, mapper)
 	streamCanceller := grpcshutdown.NewStreamCanceller()
 	clusterAPIServer := grpc.NewServer(
 		grpc.ForceServerCodecV2(proxy.Codec()),
@@ -526,7 +527,7 @@ func (m *Machine) Run(ctx context.Context) error {
 			)
 
 			// Create a new caddyconfig controller for managing the Caddy reverse proxy configuration.
-			// It will also serve the current machine ID at /.uncloud-verify to verify Caddy reachability.
+			// It will also serve the current machine ID at /.unpack-verify to verify Caddy reachability.
 			caddyconfigCtrl, err := caddyconfig.NewController(
 				m.state.ID,
 				m.caddyService,
@@ -661,9 +662,9 @@ func (m *Machine) Run(ctx context.Context) error {
 	return err
 }
 
-// socketGID returns the uncloud group ID, or the root group ID if the uncloud group does not exist.
+// socketGID returns the unpack group ID, or the root group ID if the unpack group does not exist.
 func socketGID() (int, error) {
-	gid := 0 // Fall back to the root group if the uncloud group is not found.
+	gid := 0 // Fall back to the root group if the unpack group is not found.
 	group, err := user.LookupGroup(DefaultSockGroup)
 	if err != nil {
 		//goland:noinspection GoTypeAssertionOnErrors
@@ -757,7 +758,7 @@ func (m *Machine) configureCorrosion() error {
 			Path: m.config.CorrosionAdminSockPath,
 		},
 	}
-	// TODO: change file permissions to 0640 root:uncloud to emphasize the owner is the machine, not corrosion.
+	// TODO: change file permissions to 0640 root:unpack to emphasize the owner is the machine, not corrosion.
 	if err := cfg.Write(configPath, m.config.CorrosionUser); err != nil {
 		return fmt.Errorf("write corrosion config: %w", err)
 	}
@@ -814,7 +815,7 @@ func (m *Machine) CheckPrerequisites(_ context.Context, _ *emptypb.Empty) (*pb.C
 	}, nil
 }
 
-// checkDNSPortAvailable verifies that DNS port 53/udp is available for Uncloud's embedded DNS service.
+// checkDNSPortAvailable verifies that DNS port 53/udp is available for Unpack's embedded DNS service.
 func checkDNSPortAvailable() error {
 	addr := &net.UDPAddr{
 		IP:   net.IPv4(127, 0, 0, 210), // Use a unique loopback address to avoid conflicts.
@@ -822,8 +823,8 @@ func checkDNSPortAvailable() error {
 	}
 	conn, err := net.ListenUDP("udp", addr)
 	if err != nil {
-		return fmt.Errorf("DNS port %d/udp is already in use by another service: %w. Uncloud needs this port "+
-			"to run the embedded internal DNS service on WireGuard interface 'uncloud'. Please reconfigure "+
+		return fmt.Errorf("DNS port %d/udp is already in use by another service: %w. Unpack needs this port "+
+			"to run the embedded internal DNS service on WireGuard interface 'unpack'. Please reconfigure "+
 			"any DNS servers (like dnsmasq, systemd-resolved, or named) that might be listening on all network "+
 			"interfaces (0.0.0.0) on the machine and try again", dns.Port, err)
 	}
@@ -1394,7 +1395,7 @@ func (m *Machine) InspectWireGuardNetwork(
 }
 
 // Reset restores the machine to a clean state, scheduling a graceful shutdown and removing all cluster-related
-// configuration and resource. The uncloud daemon will restart the machine if managed by systemd.
+// configuration and resource. The unpack daemon will restart the machine if managed by systemd.
 func (m *Machine) Reset(_ context.Context, _ *pb.ResetRequest) (*emptypb.Empty, error) {
 	if !m.Initialised() {
 		return nil, nil
@@ -1481,13 +1482,13 @@ func (m *Machine) MachineLogs(
 	var err error
 	log := slog.With("stream_id", fmt.Sprintf("%p", stream)[2:])
 	switch req.Id {
-	case api.SystemServiceUncloud, api.SystemServiceDocker:
+	case api.SystemServiceUnpack, api.SystemServiceDocker:
 		// These run as systemd units whose names match the service name.
 		logsCh, err = journal.Logs(ctx, req.Id, opts)
 		log = log.With("unit", req.Id)
 	case api.SystemServiceCorrosion:
 		// Corrosion runs as a daemon-managed container, not a systemd unit, so read its logs
-		// from the container, the same way `uc logs` does for service containers.
+		// from the container, the same way `unpack logs` does for service containers.
 		logsCh, err = m.dockerService.ContainerLogs(ctx, corroservice.ContainerName, opts)
 		log = log.With("container", corroservice.ContainerName)
 	default:

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/psviderski/uncloud/api/pb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/svnix-solutions/unpack/api/pb"
 )
 
 func TestValidateMachineName(t *testing.T) {
@@ -109,7 +109,7 @@ func TestMachineMembersList_Info(t *testing.T) {
 	}, infos[0])
 
 	// The JSON output must use PascalCase keys to stay consistent with `docker inspect` and the
-	// rest of Uncloud's JSON output.
+	// rest of Unpack's JSON output.
 	data, err := json.Marshal(infos)
 	require.NoError(t, err)
 	out := string(data)

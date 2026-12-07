@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/psviderski/uncloud/internal/fs"
+	"github.com/svnix-solutions/unpack/internal/fs"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
