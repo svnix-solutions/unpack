@@ -45,6 +45,7 @@ func main() {
 	_ = cmd.MarkFlagDirname("data-dir")
 
 	cmd.AddCommand(newDialStdioCommand())
+	cmd.AddCommand(newJoinCommand())
 	cmd.AddCommand(newVersionCommand())
 
 	metrics.Version.WithLabelValues(version.String()).Set(1)

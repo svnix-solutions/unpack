@@ -1,0 +1,142 @@
+# Flatcar node for Unpack. For NEW nodes: switching an existing Docker to the
+# containerd image store hides its current images and containers.
+# Joins the cluster by itself on first boot.
+# Build: butane --strict node.bu > node.ign
+# Replace: SSH key, sha256 hash (from checksums.txt), join string.
+variant: flatcar
+version: 1.0.0
+
+passwd:
+  users:
+    - name: core
+      ssh_authorized_keys:
+        - ssh-ed25519 REPLACE_ME
+
+storage:
+  files:
+    # Output of "unpackd join key create" on the VPS. Deleted after joining.
+    - path: /etc/unpack/join
+      mode: 0600
+      contents:
+        inline: https://REPLACE_ME:8443#REPLACE_ME
+
+    - path: /opt/extensions/unpack/unpack-0.1.0-amd64.raw
+      mode: 0644
+      contents:
+        source: https://github.com/svnix-solutions/unpack/releases/download/v0.1.0/unpack-0.1.0-amd64.raw
+        verification:
+          hash: sha256-REPLACE_ME
+
+    # live-restore is left out on purpose: it cannot be combined with Swarm.
+    - path: /etc/docker/daemon.json
+      mode: 0644
+      contents:
+        inline: |
+          {"features": {"containerd-snapshotter": true}}
+
+    # Updates are staged but never reboot the node. Reboot one node at a time.
+    - path: /etc/flatcar/update.conf
+      overwrite: true
+      mode: 0644
+      contents:
+        inline: |
+          GROUP=stable
+          REBOOT_STRATEGY=off
+
+  links:
+    - path: /etc/extensions/unpack.raw
+      target: /opt/extensions/unpack/unpack-0.1.0-amd64.raw
+      hard: false
+
+systemd:
+  units:
+    - name: docker.service
+      enabled: true
+
+    # Runs before the socket, which needs the unpack group.
+    - name: unpack-user.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Create the unpack user and group
+        DefaultDependencies=no
+        After=local-fs.target
+        Before=unpack.socket
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/bin/sh -c 'getent passwd unpack >/dev/null || useradd --system --home-dir /nonexistent --shell /sbin/nologin --user-group unpack'
+        ExecStart=/bin/sh -c 'id -nG core | grep -qw unpack || gpasswd --add core unpack'
+
+        [Install]
+        WantedBy=sockets.target
+
+    # Same as scripts/install.sh, plus the unpack-user dependency.
+    - name: unpack.socket
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Unpack API socket
+        Requires=unpack-user.service
+        After=unpack-user.service
+        Before=docker.service
+
+        [Socket]
+        ListenStream=/run/unpack/api/uncloud.sock
+        SocketUser=root
+        SocketGroup=unpack
+        SocketMode=0660
+        DirectoryMode=0750
+
+        [Install]
+        WantedBy=sockets.target
+
+    # Same as scripts/install.sh, with ExecStart pointing at the sysext path.
+    - name: unpack.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Unpack machine daemon
+        Requires=unpack.socket
+        After=network-online.target unpack.socket docker.service
+        Wants=network-online.target
+
+        [Service]
+        Type=notify
+        ExecStart=/usr/bin/unpackd
+        TimeoutStartSec=20
+        Restart=always
+        RestartSec=2
+        NoNewPrivileges=true
+        ProtectSystem=full
+        ProtectControlGroups=true
+        ProtectHome=read-only
+        ProtectKernelTunables=true
+        PrivateTmp=true
+        RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+        RestrictNamespaces=true
+
+        [Install]
+        WantedBy=multi-user.target
+
+    - name: unpack-join.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Join the Unpack cluster on first boot
+        ConditionPathExists=/etc/unpack/join
+        After=network-online.target unpack.service
+        Wants=network-online.target unpack.service
+
+        [Service]
+        Type=exec
+        ExecStart=/usr/bin/unpackd join agent
+        NoNewPrivileges=true
+        ProtectSystem=strict
+        ReadWritePaths=/etc/unpack
+        ProtectHome=true
+        PrivateTmp=true
+
+        [Install]
+        WantedBy=multi-user.target

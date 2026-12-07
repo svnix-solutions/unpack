@@ -1,0 +1,22 @@
+[Unit]
+Description=Unpack join service
+After=network-online.target unpack.service
+Wants=network-online.target unpack.service
+
+[Service]
+Type=exec
+User=unpack
+Group=unpack
+StateDirectory=unpack-join
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/unpackd join serve --listen :8443
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

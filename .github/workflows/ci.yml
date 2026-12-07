@@ -1,0 +1,62 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          version=0.0.0-dev
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}";; esac
+          go mod tidy
+          git diff --stat go.mod go.sum
+          mkdir -p dist
+          flags="-s -w -X github.com/svnix-solutions/unpack/internal/version.version=$version"
+          for arch in amd64 arm64; do
+            for cmd in unpack unpackd; do
+              CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$flags" -o "out/$arch/$cmd" "./cmd/$cmd"
+              tar -C "out/$arch" -czf "dist/${cmd}_linux_$arch.tar.gz" "$cmd"
+            done
+            (cd dist && ../flatcar/build-sysext.sh "../out/$arch/unpackd" "$version" "$arch")
+          done
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$flags" -o out/mac/unpack ./cmd/unpack
+          tar -C out/mac -czf dist/unpack_macos_arm64.tar.gz unpack
+          cp go.mod go.sum dist/
+          (cd dist && sha256sum *.tar.gz *.raw > checksums.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Vet
+        run: go vet ./...
+      - name: Join test
+        run: |
+          pip install --break-system-packages grpcio grpcio-tools
+          python3 test/join_e2e.py out/amd64/unpackd join
+      - name: Unit tests
+        run: go test ./...
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: rm dist/go.mod dist/go.sum && gh release create "$GITHUB_REF_NAME" dist/* --generate-notes -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
