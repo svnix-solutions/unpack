@@ -4,6 +4,9 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -20,7 +23,7 @@ jobs:
           version=0.0.0-dev
           case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}";; esac
           go mod tidy
-          git diff go.mod go.sum
+          git diff --exit-code go.mod go.sum
           mkdir -p dist
           flags="-s -w -X github.com/svnix-solutions/unpack/internal/version.version=$version"
           for arch in amd64 arm64; do
@@ -42,6 +45,8 @@ jobs:
           python3 test/join_e2e.py out/amd64/unpackd join
       - name: Unit tests
         run: go test ./...
+      - name: Smoke test with the real daemon
+        run: test/smoke.sh out/amd64
   # The CLI needs cgo on macOS, so it can't be cross-compiled.
   macos:
     runs-on: macos-latest
@@ -54,7 +59,6 @@ jobs:
       - run: |
           version=0.0.0-dev
           case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}";; esac
-          go mod tidy
           mkdir -p dist
           for arch in arm64 amd64; do
             CGO_ENABLED=1 GOARCH=$arch go build -trimpath -ldflags "-s -w -X github.com/svnix-solutions/unpack/internal/version.version=$version" -o "out/$arch/unpack" ./cmd/unpack
