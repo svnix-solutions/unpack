@@ -20,7 +20,7 @@ jobs:
           version=0.0.0-dev
           case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}";; esac
           go mod tidy
-          git diff --stat go.mod go.sum
+          git diff go.mod go.sum
           mkdir -p dist
           flags="-s -w -X github.com/svnix-solutions/unpack/internal/version.version=$version"
           for arch in amd64 arm64; do
@@ -30,13 +30,9 @@ jobs:
             done
             (cd dist && ../flatcar/build-sysext.sh "../out/$arch/unpackd" "$version" "$arch")
           done
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$flags" -o out/mac/unpack ./cmd/unpack
-          tar -C out/mac -czf dist/unpack_macos_arm64.tar.gz unpack
-          cp go.mod go.sum dist/
-          (cd dist && sha256sum *.tar.gz *.raw > checksums.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: dist-linux
           path: dist
       - name: Vet
         run: go vet ./...
@@ -46,8 +42,30 @@ jobs:
           python3 test/join_e2e.py out/amd64/unpackd join
       - name: Unit tests
         run: go test ./...
+  # The CLI needs cgo on macOS, so it can't be cross-compiled.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          version=0.0.0-dev
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF#refs/tags/v}";; esac
+          go mod tidy
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            CGO_ENABLED=1 GOARCH=$arch go build -trimpath -ldflags "-s -w -X github.com/svnix-solutions/unpack/internal/version.version=$version" -o "out/$arch/unpack" ./cmd/unpack
+            tar -C "out/$arch" -czf "dist/unpack_macos_$arch.tar.gz" unpack
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist
   release:
-    needs: build
+    needs: [build, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -55,8 +73,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
           path: dist
-      - run: rm dist/go.mod dist/go.sum && gh release create "$GITHUB_REF_NAME" dist/* --generate-notes -R "$GITHUB_REPOSITORY"
+          merge-multiple: true
+      - run: |
+          (cd dist && sha256sum * > ../checksums.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* checksums.txt --generate-notes -R "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
