@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 )
@@ -25,8 +23,9 @@ const usage = `Usage:
 
 Add -h to a command for its options.`
 
-// Run executes a join command, e.g. "agent" or "key create".
-func Run(args []string) error {
+// Run executes a join command, e.g. "agent" or "key create". Long-running commands stop when ctx is
+// canceled, which unpackd does on SIGINT and SIGTERM.
+func Run(ctx context.Context, args []string) error {
 	cmd := strings.Join(args[:min(len(args), 1)], "")
 	if cmd == "key" && len(args) > 1 {
 		cmd, args = "key "+args[1], args[1:]
@@ -41,7 +40,7 @@ func Run(args []string) error {
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return serve(*dir, *listen, *socket)
+		return serve(ctx, *dir, *listen, *socket)
 
 	case "agent":
 		var o agentOptions
@@ -60,8 +59,6 @@ func Run(args []string) error {
 			return errors.New("invalid --public-ip")
 		}
 		o.socket = *socket
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
 		return runAgent(ctx, o)
 
 	case "key create":
