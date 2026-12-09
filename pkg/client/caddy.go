@@ -331,7 +331,7 @@ func validateCaddyImageStorage(image, config string) error {
 	if imageName(image) == officialCaddyImage && CaddyStorageModule(config) == CaddyStorageUnpack {
 		return fmt.Errorf("official Caddy image '%s' doesn't support 'storage uncloud' in the global Caddy config: "+
 			"use an image that includes the Unpack storage module or a Caddyfile without this option. "+
-			"See %s/concepts/ingress/cluster-storage-for-caddy", image, version.DocsURL)
+			"See Uncloud's docs: %s/concepts/ingress/cluster-storage-for-caddy", image, version.UncloudDocsURL)
 	}
 	return nil
 }

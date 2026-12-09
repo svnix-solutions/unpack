@@ -257,7 +257,7 @@ networks:
 			warnContains: []string{
 				"service_completed_successfully",
 				"pre-deploy hook",
-				"https://uncloud.run/docs/guides/deployments/pre-deploy-hooks",
+				"docs/deploying-apps.md#pre-deploy-hooks",
 			},
 		},
 		{

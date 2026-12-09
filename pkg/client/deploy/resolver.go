@@ -77,14 +77,15 @@ func (r *ServiceSpecResolver) expandIngressPorts(spec *api.ServiceSpec) error {
 
 		if port.Hostname == "" {
 			if r.ClusterDomain == "" {
-				return fmt.Errorf("cluster domain must be reserved to generate hostname for ingress port: %d/%s",
-					port.ContainerPort, port.Protocol)
+				return fmt.Errorf("ingress port %d/%s needs a hostname: add one, or set a cluster domain "+
+					"with 'unpack dns set' to use %s.<cluster domain>",
+					port.ContainerPort, port.Protocol, spec.Name)
 			}
 			// Assign the default hostname (service-name.cluster-domain).
 			spec.Ports[i].Hostname = fmt.Sprintf("%s.%s", spec.Name, r.ClusterDomain)
 		} else {
 			if r.ClusterDomain == "" {
-				// When no cluster domain is reserved, use only the provided hostname.
+				// When no cluster domain is set, use only the provided hostname.
 				continue
 			}
 

@@ -109,7 +109,7 @@ func NewRunCommand(groupID string) *cobra.Command {
 			"Format: [hostname:]container_port[/protocol] or [host_ip|host_prefix:]host_port:container_port[/protocol]@host\n"+
 			"Supported protocols: tcp, udp, http, https. The protocol defaults to https if a hostname is specified,\n"+
 			"otherwise tcp. http(s) ports without a hostname use 'service-name.cluster-domain' as the default hostname\n"+
-			"if a cluster domain is reserved.\n"+
+			"if a cluster domain is set with 'unpack dns set'.\n"+
 			"Examples:\n"+
 			"  -p 8080/https                       Publish port 8080 as HTTPS via reverse proxy with default service-name.cluster-domain hostname\n"+
 			"  -p app.example.com:8080             Publish port 8080 as HTTPS via reverse proxy with custom hostname\n"+

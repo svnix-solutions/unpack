@@ -16,7 +16,10 @@ const (
 	devVersion = "999.0.0-dev"
 
 	WebsiteURL = "https://github.com/svnix-solutions/unpack"
-	DocsURL    = "https://github.com/svnix-solutions/unpack#readme"
+	DocsURL    = "https://github.com/svnix-solutions/unpack/tree/main/docs"
+	// UncloudDocsURL is Uncloud's documentation, for topics the Unpack docs don't cover yet. Unpack shares this
+	// part of its code with Uncloud.
+	UncloudDocsURL = "https://uncloud.run/docs"
 )
 
 // Build-time metadata injected via -ldflags by GoReleaser (see .goreleaser.yaml).
@@ -28,6 +31,11 @@ var (
 	date    string
 	builtBy string
 )
+
+// DocsPage returns the URL of a page in the Unpack docs, for example "deploying-apps.md#ingress".
+func DocsPage(page string) string {
+	return "https://github.com/svnix-solutions/unpack/blob/main/docs/" + page
+}
 
 // String returns the Unpack version of this binary. It's the version injected at build time, the version of
 // the Unpack module if another module uses it as a dependency, or devVersion for development builds.

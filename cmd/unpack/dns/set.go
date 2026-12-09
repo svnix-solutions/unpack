@@ -22,8 +22,7 @@ func NewSetCommand() *cobra.Command {
 		Long: "EXPERIMENTAL: Set the cluster domain used to generate ingress hostnames for services.\n" +
 			"Configure wildcard DNS records for this domain with your DNS provider. " +
 			"Unpack will not create, verify, update, or delete external DNS records.\n" +
-			"Pass an empty string to unset a manually set domain. " +
-			"Use 'unpack dns release' to release a domain reserved in Unpack DNS. " +
+			"Pass an empty string to unset the domain. " +
 			"Setting or unsetting the domain does not change existing service hostnames.",
 		Example: "  unpack dns set apps.example.com\n  unpack dns set \"\"",
 		RunE: func(cmd *cobra.Command, args []string) error {
