@@ -1,34 +1,61 @@
 # Unpack
 
-Turns Flatcar Linux machines into one container cluster. No Kubernetes, no control plane.
-Machines boot, join by themselves and run your Docker Compose apps.
+Turns Linux machines into one container cluster. No Kubernetes, no control plane. Machines join by
+themselves, also behind NAT, and run your Docker Compose apps.
 
 > Early development. Not ready for production.
 
-- **`unpackd`** runs on every machine: WireGuard mesh, DNS, HTTPS ingress, image registry, joining.
-- **`unpack`** is the CLI you deploy with.
+- **`unpackd`** runs on every machine: WireGuard mesh, cluster store, DNS, HTTPS ingress, image registry and
+  the join service.
+- **`unpack`** is the CLI you deploy with. It reaches the cluster over SSH.
+
+## Quick start
+
+Needs a published release, which `machine init` installs on the VPS: see [releasing](docs/development.md#releasing).
+On a VPS with a public IP (open TCP 80, 443, 8443 and UDP 51820):
+
+```sh
+unpack machine init root@203.0.113.10 -n edge-1
+```
+
+Deploy a `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: traefik/whoami
+    deploy:
+      replicas: 3
+    x-ports:
+      - whoami.example.com:80/https
+```
+
+```sh
+unpack deploy
+```
+
+Add machines over SSH with `unpack machine add`, or let them join on first boot with the
+[join service](docs/join-service.md), for example [Flatcar nodes](docs/flatcar.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, create a cluster, deploy an app |
+| [Architecture](docs/architecture.md) | How the parts fit together |
+| [Deploying apps](docs/deploying-apps.md) | Compose on Unpack: ingress, placement, images, volumes, secrets |
+| [Join service](docs/join-service.md) | Machines that join by themselves |
+| [Flatcar nodes](docs/flatcar.md) | Flatcar Linux nodes from one Butane file |
+| [Security](docs/security.md) | Trust model and hardening |
+| [Operations](docs/operations.md) | Logs, upgrades, troubleshooting |
+| [Development](docs/development.md) | Building, testing on local VMs, CI and releases |
 
 ## Different from Uncloud
 
-- Flatcar nodes install from one config file and join on first boot, also behind NAT
+- Machines join by themselves on first boot, also behind NAT
+- Flatcar nodes install from one config file
 - Containers can't reach the image registry
 - No hosted services: Hub and `uncld.dev` domains are removed
-
-## Start a cluster
-
-Needs a release. On a VPS with a public IP (open TCP 80, 443, 8443 and UDP 51820):
-
-    unpack machine init root@VPS_IP -n edge-1 --version 0.1.0
-    unpack caddy deploy --machine edge-1
-    scp scripts/unpack-join-server.service root@VPS_IP:/etc/systemd/system/
-    ssh root@VPS_IP systemctl enable --now unpack-join-server
-    ssh root@VPS_IP unpackd join key create --url https://VPS_IP:8443 --name node-1
-
-Put the printed join string in `flatcar/node.bu`, then install Flatcar with it:
-
-    butane --strict flatcar/node.bu > node.ign
-
-Deploy with `unpack deploy` in a folder with a `compose.yaml`.
 
 ## Credits
 
