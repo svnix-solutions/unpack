@@ -178,8 +178,8 @@ check "fc-node joins by itself and syncs" wait_for 300 vssh node 'journalctl -u 
 check "fc-node deletes its join file" vssh node 'test ! -e /etc/unpack/join'
 check "cluster has 2 machines Up" wait_for 60 sh -c "'$U' machine ls 2>/dev/null | grep -c ' Up ' | grep -qx 2"
 # Each VM also offers QEMU's NAT addresses (the same on both VMs) and this Mac's public IP as WireGuard endpoints.
-# unpackd tries them in turn until a handshake works, which can take a few minutes. Wait for it to settle on the
-# private link, or long requests between the machines are cut off when it moves to an address that doesn't work.
+# unpackd skips its own addresses and tries the others in turn until a handshake works. Wait for it to settle on
+# the private link, or long requests between the machines are cut off when it moves to an address that doesn't work.
 settled() { # settled ROLE PEER_IP
   vssh "$1" "sudo wg show unpack endpoints | grep -q '$2:51820' &&
     journalctl -u unpack -b -o cat | grep 'Peer status changed' | tail -1 | grep -q 'status=up'"

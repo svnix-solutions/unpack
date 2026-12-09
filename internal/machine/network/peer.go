@@ -44,7 +44,9 @@ func newPeer(config PeerConfig, wgPeer *wgtypes.Peer) *peer {
 }
 
 func (p *peer) updateConfig(config PeerConfig) {
-	if p.config.Endpoint != config.Endpoint {
+	// Compare the endpoint values, not the pointers: every reconfiguration passes a new config, and treating an
+	// unchanged endpoint as a new one resets the status of a working peer and gets it rotated away from the endpoint.
+	if !sameEndpoint(p.config.Endpoint, config.Endpoint) {
 		p.lastEndpointChangeTime = time.Now()
 		p.status = PeerStatusUnknown
 	}
@@ -147,8 +149,18 @@ func (p *peer) calculateStatus() {
 	}
 }
 
+// sameEndpoint reports whether a and b are both nil or point to equal endpoints.
+func sameEndpoint(a, b *netip.AddrPort) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // shouldChangeEndpoint returns the next endpoint to use and a boolean indicating if the endpoint should be changed.
-func (p *peer) shouldChangeEndpoint() (netip.AddrPort, bool) {
+// isLocal reports whether an address belongs to this machine: such an endpoint can't reach the peer, which happens
+// when the peer and this machine have the same private address on different networks, so it is skipped.
+func (p *peer) shouldChangeEndpoint(isLocal func(netip.Addr) bool) (netip.AddrPort, bool) {
 	if p.config.Endpoint != nil && p.status != PeerStatusDown {
 		// Shouldn't change the endpoint if it's set and the status is 'up' or 'unknown'.
 		return netip.AddrPort{}, false
@@ -157,17 +169,24 @@ func (p *peer) shouldChangeEndpoint() (netip.AddrPort, bool) {
 		// No endpoints to choose from.
 		return netip.AddrPort{}, false
 	}
-	if p.config.Endpoint == nil {
-		// No endpoint set, so choose the first one.
-		return p.config.AllEndpoints[0], true
-	}
-	if len(p.config.AllEndpoints) == 1 && p.config.Endpoint == &p.config.AllEndpoints[0] {
-		// Only one endpoint and it's the current one, can't rotate.
-		return netip.AddrPort{}, false
-	}
 
-	// The endpoint is set and the status is 'down', so rotate to the next one.
-	idx := slices.Index(p.config.AllEndpoints, *p.config.Endpoint)
-	endpoint := p.config.AllEndpoints[(idx+1)%len(p.config.AllEndpoints)]
-	return endpoint, true
+	// Try the endpoints in order, starting after the current one, or from the first one if no endpoint is set.
+	start := 0
+	if p.config.Endpoint != nil {
+		start = slices.Index(p.config.AllEndpoints, *p.config.Endpoint) + 1 // 0 if not found
+	}
+	n := len(p.config.AllEndpoints)
+	for i := range n {
+		endpoint := p.config.AllEndpoints[(start+i)%n]
+		if isLocal(endpoint.Addr()) {
+			continue
+		}
+		if p.config.Endpoint != nil && endpoint == *p.config.Endpoint {
+			// The current endpoint is the only usable one, so there's nothing to rotate to.
+			return netip.AddrPort{}, false
+		}
+		return endpoint, true
+	}
+	// All the endpoints are this machine's own addresses.
+	return netip.AddrPort{}, false
 }
