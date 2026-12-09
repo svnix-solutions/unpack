@@ -11,6 +11,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/opencontainers/go-digest"
+	"github.com/svnix-solutions/unpack/internal/version"
 	"github.com/svnix-solutions/unpack/pkg/api"
 	cdi "tags.cncf.io/container-device-interface/pkg/parser"
 )
@@ -472,7 +473,7 @@ func validateServicesFeatures(project *types.Project) []error {
 	// XXX(miek): as of Sep 2026 these checks are in check with the support-matrix, except for a short syntax
 	// check.
 	var errs []error
-	const supportmatrix = "https://uncloud.run/docs/compose-file-reference/support-matrix"
+	supportmatrix := version.UncloudDocsURL + "/compose-file-reference/support-matrix"
 
 	for _, config := range project.Configs {
 		if config.External {
@@ -519,7 +520,7 @@ func validateServicesFeatures(project *types.Project) []error {
 				errs = append(errs, fmt.Errorf(
 					"service '%s': deploy placement is not supported, "+
 						"use x-machines instead: %s", service.Name,
-					"https://uncloud.run/docs/compose-file-reference/extensions#x-machines"))
+					version.DocsPage("deploying-apps.md#replicas-and-placement")))
 			}
 
 			if service.Deploy.RestartPolicy != nil {
@@ -550,7 +551,7 @@ func validateServicesFeatures(project *types.Project) []error {
 					"service '%s': depends_on condition '%s' on service '%s' is not supported, "+
 						"use a pre-deploy hook instead: %s",
 					service.Name, types.ServiceConditionCompletedSuccessfully, depName,
-					"https://uncloud.run/docs/guides/deployments/pre-deploy-hooks"))
+					version.DocsPage("deploying-apps.md#pre-deploy-hooks")))
 			}
 		}
 	}

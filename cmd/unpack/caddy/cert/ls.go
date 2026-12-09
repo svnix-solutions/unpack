@@ -37,12 +37,11 @@ func NewListCommand() *cobra.Command {
 		Long: `List certificates stored in the Unpack cluster storage for Caddy.
 
 Caddy uses cluster storage by default. Certificates don't appear here if Caddy uses local storage,
-for example, if it runs with a custom global config without 'storage uncloud' or was deployed with
-uc v0.21.0 or earlier and not upgraded.
+for example, if it runs with a custom global config without 'storage uncloud'.
 
 This inventory does not check whether Caddy currently serves or trusts a certificate.
 
-See ` + version.DocsURL + `/concepts/ingress/cluster-storage-for-caddy for details.`,
+See Uncloud's docs for details: ` + version.UncloudDocsURL + `/concepts/ingress/cluster-storage-for-caddy`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			uncli := cmd.Context().Value("cli").(*cli.CLI)

@@ -18,6 +18,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/cli"
 	"github.com/svnix-solutions/unpack/internal/cli/completion"
 	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/internal/version"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
@@ -89,8 +90,8 @@ func remove(ctx context.Context, uncli *cli.CLI, nameOrID string, opts removeOpt
 				"Please connect to another machine in the cluster and try again. "+
 				"Change the default connection for the current cluster using 'unpack ctx conn' or "+
 				"manually update 'connections' in your Unpack config (%s). "+
-				"For more information on connecting to a cluster, see "+
-				"https://uncloud.run/docs/concepts/clusters/connecting/", uncli.Config.Path())
+				"For more information on connecting to a cluster, see Uncloud's docs: "+
+				"%s/concepts/clusters/connecting/", uncli.Config.Path(), version.UncloudDocsURL)
 			// It's ok to remove the proxy machine if it's the last one in the cluster.
 		}
 	}

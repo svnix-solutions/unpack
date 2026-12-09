@@ -46,7 +46,7 @@ Values set with --image, --caddyfile, and --machine are kept for later deploymen
 a flag to its default.
 
 If this command didn't deploy the current caddy service, for example, it was deployed with 'unpack deploy'
-from a Compose file or an older version of uc, the deployment replaces its configuration.
+from a Compose file, the deployment replaces its configuration.
 
 Requires Unpack daemon ` + client.MinCaddyDaemonVersion + ` or newer on all machines.`,
 		Example: `  # Deploy Caddy or upgrade it to the latest version of the Unpack Caddy image.
@@ -327,8 +327,8 @@ func deploymentWarnings(current, target api.ServiceSpec, opts deployOptions) []s
 		warning := fmt.Sprintf("Caddy certificate storage changes from %s to %s.\n"+
 			"Caddy doesn't automatically migrate certificates, so all of them will be reissued and HTTPS may fail "+
 			"for those domains until that finishes.\n"+
-			"To migrate them first, see %s/concepts/ingress/cluster-storage-for-caddy",
-			caddyStorageName(currentStorage), caddyStorageName(targetStorage), version.DocsURL)
+			"To migrate them first, see Uncloud's docs: %s/concepts/ingress/cluster-storage-for-caddy",
+			caddyStorageName(currentStorage), caddyStorageName(targetStorage), version.UncloudDocsURL)
 		if !opts.caddyfileChanged {
 			warning += "\nTo keep the current storage, specify a custom Caddyfile that uses it with --caddyfile."
 		}

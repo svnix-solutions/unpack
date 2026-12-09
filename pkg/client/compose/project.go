@@ -13,6 +13,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/tree"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/svnix-solutions/unpack/internal/cli/tui"
+	"github.com/svnix-solutions/unpack/internal/version"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
@@ -135,10 +136,10 @@ func checkRelativeVolumeMount(data any, _ tree.Path, _ bool) (any, error) {
 	}
 	// Only check actual paths, not volumes _names_
 	if strings.HasPrefix(source, ".") || strings.HasPrefix(source, "~") {
-		// uc run also warns against this
+		// unpack run also warns against this
 		return nil, fmt.Errorf("invalid volume mount: bind mount source '%s' is relative. If you intended to pass a host "+
 			"directory or file, use absolute path, or configs might be better suited for this use case. "+
-			"See https://uncloud.run/docs/concepts/configs", source)
+			"See Uncloud's docs: %s/concepts/configs", source, version.UncloudDocsURL)
 	}
 
 	return data, nil
