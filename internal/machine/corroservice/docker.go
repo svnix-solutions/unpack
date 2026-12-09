@@ -1,11 +1,13 @@
 package corroservice
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -15,6 +17,7 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
@@ -81,11 +84,48 @@ func (s *DockerService) Start(ctx context.Context) error {
 		return err
 	}
 	slog.Debug("Waiting for corrosion service to be ready.")
-	if err = WaitReady(ctx, corro); err != nil {
+	// The wait can outlast the start timeout of the unpack systemd unit (TimeoutStartSec=20).
+	stopExtending := extendSystemdStartTimeout(ctx)
+	err = WaitReady(ctx, corro)
+	stopExtending()
+	if err != nil {
+		s.logDiagnostics(ctx)
 		return err
 	}
 	slog.Debug("Corrosion service is ready.")
 	return nil
+}
+
+// logDiagnostics logs the state and last log lines of the Corrosion container, to explain why it isn't ready.
+func (s *DockerService) logDiagnostics(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	c, err := s.Client.ContainerInspect(ctx, s.Name)
+	if err != nil {
+		slog.Error("Corrosion is not ready and its container can't be inspected.", "name", s.Name, "err", err)
+		return
+	}
+	slog.Error("Corrosion is not ready.", "name", s.Name, "status", c.State.Status, "exit_code", c.State.ExitCode,
+		"oom_killed", c.State.OOMKilled, "error", c.State.Error, "restarts", c.RestartCount,
+		"started_at", c.State.StartedAt)
+
+	logs, err := s.Client.ContainerLogs(ctx, s.Name, container.LogsOptions{
+		ShowStdout: true, ShowStderr: true, Tail: "30", Timestamps: true,
+	})
+	if err != nil {
+		slog.Error("Failed to read Corrosion container logs.", "name", s.Name, "err", err)
+		return
+	}
+	defer logs.Close()
+	var buf bytes.Buffer
+	// A cut-off last frame is fine: the lines before it are what matters.
+	_, _ = stdcopy.StdCopy(&buf, &buf, io.LimitReader(logs, 64<<10))
+	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		if line != "" {
+			slog.Error("Corrosion log: " + line)
+		}
+	}
 }
 
 // Stop stops the Corrosion container without removing it. The container is kept so that
