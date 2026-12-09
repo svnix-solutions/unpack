@@ -36,7 +36,7 @@ Copy `flatcar/node.bu` and replace every `REPLACE_ME`:
 | `/etc/unpack/join` contents | The join string from step 1 |
 | `verification.hash` | `sha256-` followed by the sum of the `.raw` file from `checksums.txt` |
 
-The file is written for **amd64** and version **0.1.0**. For another version or for arm64, change the
+The file is written for **amd64** and version **0.1.1**. For another version or for arm64, change the
 version and architecture in the three places they appear: the file path, the download URL and the link
 target under `/etc/extensions`.
 
@@ -85,7 +85,7 @@ the agent's `ExecStart` in `node.bu` to `unpackd join agent --public-ip auto`, o
 
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o unpackd ./cmd/unpackd
-flatcar/build-sysext.sh ./unpackd 0.1.0 amd64     # writes unpack-0.1.0-amd64.raw (needs mksquashfs)
+flatcar/build-sysext.sh ./unpackd 0.1.1 amd64     # writes unpack-0.1.1-amd64.raw (needs mksquashfs)
 ```
 
 The image's `extension-release` uses `ID=_any`, which is safe because `unpackd` is a static binary.
