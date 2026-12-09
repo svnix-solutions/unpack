@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -265,8 +266,17 @@ func newCertificate() ([]byte, error) {
 		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb})...), nil
 }
 
-func serve(dir, listen, socket string) error {
+// shutdownTimeout lets a join in progress finish (each takes at most 60s) and stays below systemd's default
+// TimeoutStopSec of 90s.
+const shutdownTimeout = 75 * time.Second
+
+// serve runs the join service until ctx is canceled, then lets joins in progress finish.
+func serve(ctx context.Context, dir, listen, socket string) error {
 	cert, _, err := certificate(dir)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
@@ -279,6 +289,21 @@ func serve(dir, listen, socket string) error {
 		WriteTimeout:      5 * time.Minute, // joins queue behind each other
 		MaxHeaderBytes:    8 << 10,
 	}
-	slog.Info("Join service started.", "listen", listen)
-	return srv.ListenAndServeTLS("", "")
+	slog.Info("Join service started.", "listen", ln.Addr().String())
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ServeTLS(ln, "", "") }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("Stopping join service.")
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return fmt.Errorf("stop join service: %w", err)
+	}
+	slog.Info("Join service stopped.")
+	return nil
 }

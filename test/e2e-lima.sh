@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Full local test of Unpack on 3 Lima VMs (macOS or Linux host with Lima and Go): test/e2e-lima.sh
+#
+# Creates fresh VMs unpack-edge, unpack-node1 and unpack-node2 (deleting any old ones with those names), then:
+# runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
+# real join service, deploys an app across all three and checks the registry lockdown, join keys and shutdown.
+# Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
+set -uo pipefail
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+S=$(mktemp -d "${TMPDIR:-/tmp}/unpack-e2e.XXXXXX")
+EDGE_VM=unpack-edge NODE_VMS="unpack-node1 unpack-node2"
+VMS="$EDGE_VM $NODE_VMS"
+case "$(uname -m)" in arm64 | aarch64) ARCH=arm64 ;; *) ARCH=amd64 ;; esac
+echo "Logs: $S"
+
+fails=0
+pass() { echo "PASS  $*"; }
+fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
+check() {
+  local name=$1
+  shift
+  if "$@"; then pass "$name"; else fail "$name"; fi
+}
+sh_() {
+  local vm=$1
+  shift
+  limactl shell --workdir / "$vm" bash -c "$*"
+}
+
+echo "== 0. Build linux/$ARCH binaries"
+(cd "$REPO" && for c in unpack unpackd; do
+  CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
+    -ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=0.0.0-e2e" -o "out/$ARCH/$c" "./cmd/$c" || exit 1
+done) || { echo "build failed"; exit 1; }
+
+echo "== 1. Fresh VMs"
+for vm in $VMS; do limactl delete -f "$vm" >/dev/null 2>&1; done
+for vm in $VMS; do
+  limactl start --name="$vm" --network=lima:user-v2 --cpus=2 --memory=2 --disk=15 --tty=false \
+    template:ubuntu-24.04 >"$S/lima-$vm.log" 2>&1 &
+done
+wait
+# The Corrosion image is pulled ahead: on a fresh machine, pulling it during the daemon's first start can make
+# that start time out.
+for vm in $VMS; do
+  sh_ "$vm" 'curl -fsSL https://get.docker.com | sudo sh >/dev/null 2>&1 &&
+    sudo apt-get install -y -qq wireguard-tools python3-pip >/dev/null 2>&1 && sudo usermod -aG docker $USER &&
+    sudo docker pull -q ghcr.io/unlabs-dev/corrosion:2026.6.15 >/dev/null' &
+done
+wait
+EDGE=$(sh_ $EDGE_VM "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1")
+echo "edge IP: $EDGE"
+
+echo "== 2. Copy binaries and tests"
+(cd "$REPO" && tar -czf "$S/testkit.tgz" test api/pb/*.proto api/pb/vendor scripts/unpack-join-server.service "out/$ARCH")
+for vm in $VMS; do
+  limactl copy "$S/testkit.tgz" "$vm:/tmp/testkit.tgz" &&
+    sh_ "$vm" "rm -rf /tmp/unpack && mkdir -p /tmp/unpack && tar -xzf /tmp/testkit.tgz -C /tmp/unpack && ln -s $ARCH /tmp/unpack/out/bin"
+done
+
+echo "== 3. Join e2e test (simulated daemons), must exit by itself"
+sh_ $EDGE_VM 'cd /tmp/unpack && pip install -q --break-system-packages grpcio grpcio-tools 2>/dev/null
+  timeout 300 python3 test/join_e2e.py /tmp/unpack/out/bin/unpackd join' | tee "$S/e2e.log" | grep -E 'PASS|Error|assert'
+check "join e2e: 12 scenarios pass and the script exits" test "$(grep -c ^PASS "$S/e2e.log")" = 12
+check "join e2e: no join server left running" sh_ $EDGE_VM '! pgrep -f "^/tmp/unpack/out/bin/unpackd join serve" >/dev/null'
+
+echo "== 4. Smoke test (real daemon, one machine)"
+sh_ $EDGE_VM 'cd /tmp/unpack && sg docker -c "bash test/smoke.sh /tmp/unpack/out/bin"' >"$S/smoke.log" 2>&1
+check "smoke test: DNS, app and registry lockdown" grep -q "SMOKE OK" "$S/smoke.log"
+
+echo "== 5. Join service and two real nodes"
+sh_ $EDGE_VM "sudo cp /tmp/unpack/scripts/unpack-join-server.service /etc/systemd/system/ &&
+  sudo systemctl daemon-reload && sudo systemctl enable --now unpack-join-server >/dev/null 2>&1 && sleep 2 &&
+  sudo unpackd join key create --url https://$EDGE:8443 --name node-1 >/tmp/join-1 2>/dev/null &&
+  sudo unpackd join key create --url https://$EDGE:8443 --ttl 1h >/tmp/join-2 2>/dev/null"
+n=0
+for vm in $NODE_VMS; do
+  n=$((n + 1))
+  limactl copy "$EDGE_VM:/tmp/join-$n" "$S/join-$n"
+  limactl copy "$S/join-$n" "$vm:/tmp/join"
+  sh_ "$vm" 'sudo install /tmp/unpack/out/bin/unpack /tmp/unpack/out/bin/unpackd /usr/local/bin/
+    sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin --user-group unpack
+    sudo install -D -m 600 /tmp/join /etc/unpack/join
+    sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd >/dev/null
+    sudo timeout 300 unpackd join agent' >"$S/agent-$vm.log" 2>&1 &
+done
+wait
+for vm in $NODE_VMS; do
+  check "$vm joins and syncs" grep -q "Node is ready. cluster_machines=3" "$S/agent-$vm.log"
+  check "$vm deletes its join file" sh_ "$vm" 'sudo test ! -e /etc/unpack/join'
+done
+sh_ $EDGE_VM 'unpack machine ls 2>/dev/null' | tee "$S/machines.txt"
+check "cluster has 3 machines Up" test "$(grep -c ' Up ' "$S/machines.txt")" = 3
+
+echo "== 6. App across nodes"
+sh_ $EDGE_VM 'unpack run -n hello --replicas 3 traefik/whoami >/dev/null 2>&1; sleep 5
+  for i in $(seq 9); do sudo docker run --rm --network unpack --dns 10.210.0.1 busybox:1.37 \
+    wget -qO- -T 3 http://hello.internal 2>/dev/null | grep ^Hostname; done' | sort | uniq -c | tee "$S/rr.txt"
+check "DNS round-robin reaches all 3 replicas" test "$(wc -l <"$S/rr.txt" | tr -d ' ')" = 3
+check "image push to all nodes" sh_ $EDGE_VM 'sudo docker pull -q alpine:3.20 >/dev/null &&
+  sg docker -c "unpack image push alpine:3.20" >/dev/null 2>&1'
+
+echo "== 7. Security"
+check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'
+check "registry: local container blocked" \
+  sh_ $EDGE_VM '! sudo docker run --rm --network unpack busybox:1.37 nc -w 3 10.210.0.1 51500 </dev/null'
+check "registry: container to remote machine blocked" \
+  sh_ $EDGE_VM '! sudo docker run --rm --network unpack busybox:1.37 nc -w 3 10.210.1.1 51500 </dev/null'
+probe=${NODE_VMS##* }
+for n in 1 2; do
+  key=$(sed 's/.*#[^.]*\.//' "$S/join-$n")
+  code=$(sh_ "$probe" "pub=\$(head -c32 /dev/urandom | xxd -p -c64); curl -sk -m 10 -o /dev/null -w '%{http_code}' \
+    https://$EDGE:8443/v1/join -d '{\"key\":\"$key\",\"hostname\":\"rogue\",\"publicKey\":\"'\$pub'\",\"endpoints\":[\"192.0.2.9:51820\"]}'")
+  check "spent key $n refused (got HTTP $code)" test "$code" = 403
+done
+code=$(sh_ "$probe" "curl -sk -m 10 -o /dev/null -w '%{http_code}' https://$EDGE:8443/v1/join -d '{\"key\":\"bogus\"}'")
+check "bogus key refused (got HTTP $code)" test "$code" = 401
+
+echo "== 8. Join service stops cleanly"
+secs=$(sh_ $EDGE_VM 'start=$(date +%s); sudo systemctl stop unpack-join-server; echo $(( $(date +%s) - start ))')
+result=$(sh_ $EDGE_VM 'systemctl show -p Result --value unpack-join-server')
+check "systemctl stop took ${secs}s (result: $result)" test "$secs" -lt 10 -a "$result" = success
+
+[ "${KEEP_VMS:-}" = 1 ] || for vm in $VMS; do limactl delete -f "$vm" >/dev/null 2>&1; done
+echo
+if [ $fails = 0 ]; then echo "ALL PASSED"; else echo "$fails FAILED, logs in $S"; fi
+exit $fails

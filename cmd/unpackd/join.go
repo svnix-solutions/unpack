@@ -14,8 +14,8 @@ func newJoinCommand() *cobra.Command {
 		Short: "Join this machine to a cluster, or run the service that lets machines join.",
 		// Package join parses its own flags.
 		DisableFlagParsing: true,
-		RunE: func(_ *cobra.Command, args []string) error {
-			if err := join.Run(args); err != nil && !errors.Is(err, flag.ErrHelp) {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := join.Run(cmd.Context(), args); err != nil && !errors.Is(err, flag.ErrHelp) {
 				return err
 			}
 			return nil
