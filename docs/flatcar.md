@@ -4,7 +4,8 @@
 SSH step. `unpackd` is shipped as a [systemd-sysext](https://www.flatcar.org/docs/latest/provisioning/sysext/)
 image, and the node is configured with one Butane file, [`flatcar/node.bu`](../flatcar/node.bu).
 
-> The Flatcar flow isn't covered by the automated tests yet. Try it on a test machine first.
+> The Flatcar flow is tested with [`test/e2e-flatcar.sh`](development.md#end-to-end-test-of-flatcar-nodes) on
+> arm64 VMs, but not in CI and not on amd64 yet. Try it on a test machine first.
 
 ## Before you start
 

@@ -24,6 +24,7 @@ on macOS it needs cgo, so build it on a Mac. Set the version with
 | Join e2e: the join service and agent against simulated daemons built from the real `.proto` files | Linux or macOS, Python 3 | `pip install grpcio grpcio-tools && go build -o /tmp/unpackd ./cmd/unpackd && python3 test/join_e2e.py /tmp/unpackd join` |
 | Smoke: the real daemon on one machine, DNS, an app and the registry lockdown | A throwaway Linux machine with Docker, sudo and sshd | `test/smoke.sh DIR_WITH_LINUX_BINARIES` |
 | End to end on three VMs | macOS or Linux with [Lima](https://lima-vm.io) | `test/e2e-lima.sh` |
+| Flatcar nodes end to end on two VMs | Apple Silicon Mac with QEMU | `test/e2e-flatcar.sh` |
 
 `smoke.sh` changes the machine it runs on (creates a user, starts the daemon), so only run it on a throwaway
 machine or VM. It expects your user to be able to run `docker` without `sudo`.
@@ -53,7 +54,61 @@ It builds Linux binaries for your CPU, creates three fresh Ubuntu VMs (`unpack-e
 It prints `PASS` or `FAIL` per check and exits non-zero on failure; the logs are in the folder it prints at
 the start.
 
-Not covered yet: Flatcar provisioning and joining from behind NAT.
+Not covered: Flatcar (see the next section) and joining from behind NAT, which neither test covers.
+
+### End-to-end test of Flatcar nodes
+
+`test/e2e-flatcar.sh` checks that [`flatcar/node.bu`](../flatcar/node.bu) works: that a Flatcar machine
+provisioned from it joins the cluster by itself and keeps working after a reboot. It runs on an Apple Silicon
+Mac, needs about 4 GB of free memory and takes about 10 minutes (plus a one-time download of the Flatcar image,
+about 500 MB):
+
+```sh
+brew install qemu butane squashfs go
+test/e2e-flatcar.sh               # KEEP_VMS=1 to keep the VMs afterwards
+```
+
+It builds `unpackd` and its sysext image from your checkout, serves the image on `127.0.0.1:18000`, and boots
+two Flatcar arm64 VMs with QEMU:
+
+| VM | Ignition config | Role |
+|---|---|---|
+| `fc-edge` | `node.bu` without the join file and agent, plus the join service from `scripts/unpack-join-server.service` | The cluster is created on it from your Mac with `unpack machine init core@... --no-install` |
+| `fc-node` | `node.bu` as shipped, with a join string from `fc-edge` | Must join by itself on first boot |
+
+Both configs are generated from `node.bu` at run time, so the test always checks the current file. Only three
+things differ: arm64 instead of amd64, the image URL (no release is needed), and a test-only network link
+between the VMs (`192.168.200.1` and `.2`). Each VM also has NAT access to the internet through QEMU.
+
+It checks:
+
+1. `fc-edge` boots from Ignition: `unpackd` comes from the sysext, the units are active and `core` is in the
+   `unpack` group.
+2. The cluster can be created over SSH as the non-root `core` user.
+3. `fc-node` joins by itself, syncs and deletes its join file; both machines are `Up` with a WireGuard
+   handshake.
+4. A service gets a replica on each machine and DNS reaches both.
+5. Image push into a Flatcar node's containerd image store.
+6. The registry accepts machines and blocks containers.
+7. After `fc-node` reboots, the sysext merges again, `unpackd` and the containers come back, and the join agent
+   doesn't run again.
+8. Spent and bogus join keys are refused, and the join service stops cleanly.
+
+The Flatcar image is cached in `out/flatcar-cache`; set `FLATCAR_VERSION=4757.2.4` to test a specific release.
+To look around, run with `KEEP_VMS=1` and use `ssh -p 2221` (`fc-edge`) or `-p 2222` (`fc-node`) with the key
+in the work folder the script prints, as user `core`.
+
+Notes for running Flatcar under QEMU on a Mac:
+
+- Flatcar's own arm64 UEFI firmware hangs under Apple's hypervisor. The script uses QEMU's edk2 firmware from
+  Homebrew instead (`FIRMWARE` to override).
+- The Ignition config is passed with `-fw_cfg name=opt/org.flatcar-linux/config,file=...`.
+- The two VMs are linked with a QEMU `dgram` network on `127.0.0.1` ports 12001 and 12002.
+- Each VM also offers QEMU's NAT addresses, which are the same on both VMs, and your public IP as WireGuard
+  endpoints. `unpackd` tries each endpoint in turn until a handshake works, so the mesh can take a few minutes to
+  settle on the private link. Until then, long requests between the machines, such as an image pull during
+  `unpack run`, can fail with `connection reset by peer`. The test waits for it to settle before it deploys
+  anything.
 
 ## CI
 
