@@ -105,10 +105,10 @@ Notes for running Flatcar under QEMU on a Mac:
 - The Ignition config is passed with `-fw_cfg name=opt/org.flatcar-linux/config,file=...`.
 - The two VMs are linked with a QEMU `dgram` network on `127.0.0.1` ports 12001 and 12002.
 - Each VM also offers QEMU's NAT addresses, which are the same on both VMs, and your public IP as WireGuard
-  endpoints. `unpackd` tries each endpoint in turn until a handshake works, so the mesh can take a few minutes to
-  settle on the private link. Until then, long requests between the machines, such as an image pull during
-  `unpack run`, can fail with `connection reset by peer`. The test waits for it to settle before it deploys
-  anything.
+  endpoints. `unpackd` skips addresses that are its own and tries the others in turn until a handshake works,
+  which takes up to about a minute. Until then, long requests between the machines, such as an image pull
+  during `unpack run`, can fail with `connection reset by peer`, so the test waits for the mesh to settle on
+  the private link before it deploys anything.
 
 ## CI
 

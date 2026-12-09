@@ -375,8 +375,9 @@ func (n *WireGuardNetwork) updatePeersFromDevice(ctx context.Context) error {
 func (n *WireGuardNetwork) changeWireGuardEndpoints(ctx context.Context) error {
 	var wgPeerConfigs []wgtypes.PeerConfig
 	var events []EndpointChangeEvent
+	isLocal := localAddrChecker()
 	for _, p := range n.peers {
-		newEndpoint, ok := p.shouldChangeEndpoint()
+		newEndpoint, ok := p.shouldChangeEndpoint(isLocal)
 		if !ok {
 			continue
 		}

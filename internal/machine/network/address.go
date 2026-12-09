@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -117,4 +118,29 @@ func queryIP(service string, parser func([]byte) (netip.Addr, error)) (netip.Add
 
 func parsePlaintextIP(data []byte) (netip.Addr, error) {
 	return netip.ParseAddr(string(data))
+}
+
+// localAddrChecker returns a function that reports whether an address is assigned to one of this machine's
+// interfaces. The addresses are listed on the first call, so it costs nothing when no endpoint needs to change.
+// If they can't be listed, no address is treated as local.
+func localAddrChecker() func(netip.Addr) bool {
+	var local map[netip.Addr]struct{}
+	return func(addr netip.Addr) bool {
+		if local == nil {
+			local = make(map[netip.Addr]struct{})
+			addrs, err := net.InterfaceAddrs()
+			if err != nil {
+				slog.Warn("Failed to list local addresses to skip them as peer endpoints.", "err", err)
+			}
+			for _, a := range addrs {
+				if ipNet, ok := a.(*net.IPNet); ok {
+					if ip, ok := netip.AddrFromSlice(ipNet.IP); ok {
+						local[ip.Unmap()] = struct{}{}
+					}
+				}
+			}
+		}
+		_, ok := local[addr.Unmap()]
+		return ok
+	}
 }
