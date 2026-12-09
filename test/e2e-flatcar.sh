@@ -167,8 +167,8 @@ mkdir -p "$W/bin"
 printf '#!/bin/sh\nexec /usr/bin/ssh %s "$@"\n' "${SSH_OPTS[*]}" >"$W/bin/ssh" && chmod +x "$W/bin/ssh"
 export PATH="$W/bin:$PATH" UNPACK_CONFIG="$W/unpack-config.yaml"
 U=$W/unpack
-check "unpack machine init --no-install as core" \
-  "$U" machine init core@127.0.0.1:2221 -n fc-edge -i "$W/id_ed25519" --no-install --no-caddy --public-ip none -y >"$W/init.log" 2>&1
+init_edge() { "$U" machine init core@127.0.0.1:2221 -n fc-edge -i "$W/id_ed25519" --no-install --no-caddy --public-ip none -y; }
+check "unpack machine init --no-install as core" eval 'init_edge >"$W/init.log" 2>&1'
 
 echo "== 5. Boot fc-node with a join string"
 JOIN=$(vssh edge 'sudo unpackd join key create --url https://192.168.200.1:8443 --name fc-node-1 --ttl 1h 2>/dev/null')
