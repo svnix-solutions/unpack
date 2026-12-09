@@ -122,9 +122,13 @@ Notes for running Flatcar under QEMU on a Mac:
 ## Releasing
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag -a v0.1.1 -m "Unpack 0.1.1"
+git push origin v0.1.1
 ```
+
+Once the release is published, update the version in [`flatcar/node.bu`](../flatcar/node.bu) (the file path,
+the download URL and the link target) and in the version noted in [flatcar.md](flatcar.md), so new Flatcar nodes
+get the new release. `test/e2e-flatcar.sh` reads the version from `node.bu`.
 
 The release contains:
 

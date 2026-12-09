@@ -20,10 +20,10 @@ storage:
       contents:
         inline: https://REPLACE_ME:8443#REPLACE_ME
 
-    - path: /opt/extensions/unpack/unpack-0.1.0-amd64.raw
+    - path: /opt/extensions/unpack/unpack-0.1.1-amd64.raw
       mode: 0644
       contents:
-        source: https://github.com/svnix-solutions/unpack/releases/download/v0.1.0/unpack-0.1.0-amd64.raw
+        source: https://github.com/svnix-solutions/unpack/releases/download/v0.1.1/unpack-0.1.1-amd64.raw
         verification:
           hash: sha256-REPLACE_ME
 
@@ -45,7 +45,7 @@ storage:
 
   links:
     - path: /etc/extensions/unpack.raw
-      target: /opt/extensions/unpack/unpack-0.1.0-amd64.raw
+      target: /opt/extensions/unpack/unpack-0.1.1-amd64.raw
       hard: false
 
 systemd:

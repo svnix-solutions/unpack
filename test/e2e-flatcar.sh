@@ -19,6 +19,9 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/unpack-e2e-flatcar.XXXXXX")
 CACHE=$REPO/out/flatcar-cache
 FLATCAR_VERSION=${FLATCAR_VERSION:-current}
 HTTP_PORT=18000
+# The version node.bu downloads. The image is built from this checkout but named for that version.
+VERSION=$(sed -n 's|.*/releases/download/v[^/]*/unpack-\([0-9][^/]*\)-amd64\.raw$|\1|p' "$REPO/flatcar/node.bu")
+[ -n "$VERSION" ] || { echo "Can't find the image version in flatcar/node.bu"; exit 1; }
 FIRMWARE=${FIRMWARE:-$(brew --prefix 2>/dev/null)/share/qemu/edk2-aarch64-code.fd}
 echo "Work dir: $W"
 
@@ -81,14 +84,14 @@ trap cleanup EXIT
 
 # gen ROLE [JOIN]: derive a Butane config from flatcar/node.bu, then an Ignition config.
 gen() {
-  python3 - "$REPO" "$W" "$(cat "$W/id_ed25519.pub")" "$SHA" "$HTTP_PORT" "$@" <<'PY'
+  python3 - "$REPO" "$W" "$(cat "$W/id_ed25519.pub")" "$SHA" "$HTTP_PORT" "$VERSION" "$@" <<'PY'
 import re, sys, pathlib
-repo, w, pubkey, sha, port, role = sys.argv[1:7]
-join = sys.argv[7] if len(sys.argv) > 7 else None
+repo, w, pubkey, sha, port, version, role = sys.argv[1:8]
+join = sys.argv[8] if len(sys.argv) > 8 else None
 s = pathlib.Path(repo, "flatcar/node.bu").read_text()
 s = s.replace("ssh-ed25519 REPLACE_ME", pubkey.strip()).replace("sha256-REPLACE_ME", "sha256-" + sha)
-s = re.sub(r"https://github\.com/\S+/unpack-0\.1\.0-amd64\.raw", f"http://10.0.2.2:{port}/unpack-0.1.0-arm64.raw", s)
-s = s.replace("unpack-0.1.0-amd64.raw", "unpack-0.1.0-arm64.raw")
+s = re.sub(r"https://github\.com/\S+/unpack-" + re.escape(version) + r"-amd64\.raw", f"http://10.0.2.2:{port}/unpack-{version}-arm64.raw", s)
+s = s.replace(f"unpack-{version}-amd64.raw", f"unpack-{version}-arm64.raw")
 assert "amd64" not in s, "node.bu changed: update the replacements in test/e2e-flatcar.sh"
 ip, mac = {"edge": ("192.168.200.1", "52:54:00:00:c8:01"), "node": ("192.168.200.2", "52:54:00:00:c8:02")}[role]
 s = s.replace("\n  links:\n", f"""
@@ -132,14 +135,14 @@ echo "== 1. Build"
 (
   cd "$REPO" || exit 1
   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
-    -ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=0.1.0" -o "$W/linux/unpackd" ./cmd/unpackd &&
+    -ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=$VERSION" -o "$W/linux/unpackd" ./cmd/unpackd &&
     CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$W/linux/unpack" ./cmd/unpack &&
     go build -o "$W/unpack" ./cmd/unpack
 ) || { echo "build failed"; exit 1; }
-mkdir -p "$W/www" && (cd "$W/www" && "$REPO/flatcar/build-sysext.sh" "$W/linux/unpackd" 0.1.0 arm64 >/dev/null) ||
+mkdir -p "$W/www" && (cd "$W/www" && "$REPO/flatcar/build-sysext.sh" "$W/linux/unpackd" "$VERSION" arm64 >/dev/null) ||
   { echo "sysext build failed"; exit 1; }
-SHA=$(shasum -a 256 "$W/www/unpack-0.1.0-arm64.raw" | cut -d' ' -f1)
-pass "built unpackd and unpack-0.1.0-arm64.raw"
+SHA=$(shasum -a 256 "$W/www/unpack-$VERSION-arm64.raw" | cut -d' ' -f1)
+pass "built unpackd and unpack-$VERSION-arm64.raw"
 
 echo "== 2. Flatcar image ($FLATCAR_VERSION)"
 mkdir -p "$CACHE"
