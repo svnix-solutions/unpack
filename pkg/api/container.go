@@ -372,4 +372,13 @@ type ExecOptions struct {
 	Stdout io.Writer `json:"-"`
 	// Stderr is the error stream. Defaults to os.Stderr if nil.
 	Stderr io.Writer `json:"-"`
+	// Resize receives the terminal size of a TTY session whose Stdin the caller supplies, such as a web terminal.
+	// Without Stdin, the session follows the size of this process's terminal instead.
+	Resize <-chan TerminalSize `json:"-"`
+}
+
+// TerminalSize is the size of a terminal in characters.
+type TerminalSize struct {
+	Width  uint16
+	Height uint16
 }

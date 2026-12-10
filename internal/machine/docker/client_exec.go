@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 
 	"github.com/moby/term"
 	"github.com/svnix-solutions/unpack/api/pb"
@@ -22,6 +23,42 @@ type ExecConfig struct {
 	ContainerID string
 	// Exec configuration.
 	Options api.ExecOptions
+}
+
+// execStream is an exec stream that's safe to send to from several goroutines: input, resizes and closing.
+// gRPC streams don't allow concurrent sends.
+type execStream struct {
+	pb.Docker_ExecContainerClient
+	mu sync.Mutex
+}
+
+func (s *execStream) Send(req *pb.ExecContainerRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Docker_ExecContainerClient.Send(req)
+}
+
+func (s *execStream) CloseSend() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Docker_ExecContainerClient.CloseSend()
+}
+
+// forwardResizes sends the sizes from resize to the exec stream until ctx is done or resize is closed.
+func forwardResizes(ctx context.Context, stream pb.Docker_ExecContainerClient, resize <-chan api.TerminalSize) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case size, ok := <-resize:
+			if !ok {
+				return
+			}
+			if err := sendResizeRequest(stream, &term.Winsize{Width: size.Width, Height: size.Height}); err != nil {
+				slog.Debug("send resize request", "error", err)
+			}
+		}
+	}
 }
 
 // sendResizeRequest sends a terminal resize request to the exec stream.
@@ -233,10 +270,11 @@ func (c *Client) ExecContainer(ctx context.Context, opts ExecConfig) (exitCode i
 	}
 
 	// Create the bidirectional stream
-	stream, err := c.GRPCClient.ExecContainer(ctx)
+	grpcStream, err := c.GRPCClient.ExecContainer(ctx)
 	if err != nil {
 		return -1, fmt.Errorf("create exec stream: %w", err)
 	}
+	stream := &execStream{Docker_ExecContainerClient: grpcStream}
 
 	// Send the initial configuration
 	if err := stream.Send(&pb.ExecContainerRequest{
@@ -266,8 +304,13 @@ func (c *Client) ExecContainer(ctx context.Context, opts ExecConfig) (exitCode i
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// Handle terminal setup for interactive sessions
-	if opts.Options.AttachStdin && opts.Options.Tty {
+	// Handle terminal setup for interactive sessions. A caller that supplies its own stdin has no local terminal to
+	// set up, and may send its sizes instead.
+	if opts.Options.AttachStdin && opts.Options.Tty && opts.Options.Stdin != nil {
+		if opts.Options.Resize != nil {
+			go forwardResizes(ctx, stream, opts.Options.Resize)
+		}
+	} else if opts.Options.AttachStdin && opts.Options.Tty {
 		restoreTerminal, err := setupTerminal(ctx, stream)
 		if err != nil {
 			return -1, fmt.Errorf("setup terminal: %w", err)
