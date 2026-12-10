@@ -21,12 +21,6 @@ var registerComposeOverrides sync.Once
 
 // LoadProject loads a Compose project from the default locations or the given paths.
 func LoadProject(ctx context.Context, paths []string, opts ...composecli.ProjectOptionsFn) (*types.Project, error) {
-	registerComposeOverrides.Do(func() {
-		transform.RegisterDefaultValue("services.*.deploy.update_config", setUpdateConfigDefaults)
-		transform.RegisterDefaultValue("services.*.volumes.*.source", checkRelativeVolumeMount)
-		transform.RegisterDefaultValue("secrets.*", expandSecretCommandExtension)
-	})
-
 	defaultOpts := []composecli.ProjectOptionsFn{
 		// First apply os.Environment, always wins.
 		composecli.WithOsEnv,
@@ -39,53 +33,70 @@ func LoadProject(ctx context.Context, paths []string, opts ...composecli.Project
 		composecli.WithConfigFileEnv,
 		// If none was selected, get default Compose file names from current or parent folders.
 		composecli.WithDefaultConfigPath,
+	}
+
+	project, warnings, err := loadProjectWith(ctx, paths, append(defaultOpts, opts...))
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range warnings {
+		tui.PrintWarning(w)
+	}
+
+	// Process image templates in services to expand Go template expressions using git repo state.
+	return ProcessImageTemplates(project)
+}
+
+// loadProjectWith loads a Compose project with the given options and Unpack's extensions, transformations and
+// validation. It returns warnings about unsupported features rather than printing them.
+func loadProjectWith(
+	ctx context.Context, paths []string, opts []composecli.ProjectOptionsFn,
+) (*types.Project, []string, error) {
+	registerComposeOverrides.Do(func() {
+		transform.RegisterDefaultValue("services.*.deploy.update_config", setUpdateConfigDefaults)
+		transform.RegisterDefaultValue("services.*.volumes.*.source", checkRelativeVolumeMount)
+		transform.RegisterDefaultValue("secrets.*", expandSecretCommandExtension)
+	})
+
+	opts = append(opts,
 		composecli.WithExtension(CaddyExtensionKey, Caddy{}),
 		composecli.WithExtension(MachinesExtensionKey, MachinesSource{}),
 		composecli.WithExtension(PortsExtensionKey, PortsSource{}),
 		composecli.WithExtension(PreDeployHookExtensionKey, PreDeployHook{}),
-	}
-
-	options, err := composecli.NewProjectOptions(
-		paths,
-		append(defaultOpts, opts...)...,
 	)
+	options, err := composecli.NewProjectOptions(paths, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("create compose parser options: %w", err)
+		return nil, nil, fmt.Errorf("create compose parser options: %w", err)
 	}
 
 	project, err := options.LoadProject(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	removeProjectPrefixFromNames(project)
 	if project, err = transformServicesCaddyExtension(project); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if project, err = transformServicesPortsExtension(project); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Validate extension combinations after all transformations.
 	if err = validateServicesExtensions(project); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Validate secrets and clear the transient 'external' marker set on command secrets during loading.
 	if err = validateSecrets(project); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
+	var warnings []string
 	for _, err = range validateServicesFeatures(project) {
-		tui.PrintWarning(err.Error())
+		warnings = append(warnings, err.Error())
 	}
-
-	// Process image templates in services to expand Go template expressions using git repo state.
-	if project, err = ProcessImageTemplates(project); err != nil {
-		return nil, err
-	}
-
-	return project, nil
+	return project, warnings, nil
 }
 
 // LoadProjectFromContent loads a Compose project from the given YAML content.
