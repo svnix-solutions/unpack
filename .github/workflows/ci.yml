@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Generated protobuf code is current
+        run: make proto-check
       - name: Build
         run: |
           version=0.0.0-dev

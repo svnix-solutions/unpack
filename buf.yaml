@@ -1,0 +1,9 @@
+# Protobuf sources for `make proto`. Imports are relative to the repo root (api/pb/common.proto), and
+# google/rpc/status.proto comes from the vendored copy.
+version: v2
+modules:
+  - path: .
+    excludes:
+      - .go
+      - api/pb/vendor
+  - path: api/pb/vendor
