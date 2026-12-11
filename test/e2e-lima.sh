@@ -3,7 +3,8 @@
 #
 # Creates fresh VMs unpack-edge, unpack-node1 and unpack-node2 (deleting any old ones with those names), then:
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
-# real join service, deploys an app across all three and checks the registry lockdown, join keys and shutdown.
+# real join service, deploys an app across all three, builds an image from a git repository served over ssh,
+# and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -106,6 +107,37 @@ sh_ $EDGE_VM 'unpack run -n hello --replicas 3 traefik/whoami >/dev/null 2>&1; s
 check "DNS round-robin reaches all 3 replicas" test "$(wc -l <"$S/rr.txt" | tr -d ' ')" = 3
 check "image push to all nodes" sh_ $EDGE_VM 'sudo docker pull -q alpine:3.20 >/dev/null &&
   sg docker -c "unpack image push alpine:3.20" >/dev/null 2>&1'
+
+echo "== 6b. Builds from git"
+# unpack-node1 serves a repository over ssh to a git-shell user that only accepts the deploy key. smoke-1 builds it
+# and pushes the image to node-1, driven through the cluster API from the probe node.
+NODE1_VM=${NODE_VMS%% *}
+NODE1=$(sh_ "$NODE1_VM" "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1")
+sh_ "$probe" 'rm -f /tmp/deploy /tmp/other && ssh-keygen -q -t ed25519 -N "" -f /tmp/deploy &&
+  ssh-keygen -q -t ed25519 -N "" -f /tmp/other'
+limactl copy "$probe:/tmp/deploy.pub" "$S/deploy.pub" && limactl copy "$S/deploy.pub" "$NODE1_VM:/tmp/deploy.pub"
+commits=$(sh_ "$NODE1_VM" 'set -e
+  sudo useradd -m -s /usr/bin/git-shell gitsrv 2>/dev/null || true
+  sudo install -d -o gitsrv -g gitsrv -m 700 ~gitsrv/.ssh
+  sudo install -o gitsrv -g gitsrv -m 600 /tmp/deploy.pub ~gitsrv/.ssh/authorized_keys
+  rm -rf /tmp/src && mkdir /tmp/src && cd /tmp/src && git init -q -b main
+  git config user.email e2e@example.com && git config user.name e2e
+  printf "FROM busybox:1.37\nCOPY msg.txt /msg.txt\nCMD [\"cat\", \"/msg.txt\"]\n" >Dockerfile
+  echo "built by unpack v1" >msg.txt && git add . && git commit -qm v1 && git tag v1
+  echo "built by unpack v2" >msg.txt && git commit -qam v2
+  rm -rf /tmp/app.git && git clone -q --bare /tmp/src /tmp/app.git
+  sudo rm -rf ~gitsrv/app.git && sudo mv /tmp/app.git ~gitsrv/ && sudo chown -R gitsrv: ~gitsrv/app.git
+  git rev-parse HEAD v1 | tr "\n" " "')
+sh_ "$probe" "cd /tmp/unpack && sudo PYTHONPATH=/tmp/pydeps timeout 900 python3 test/build_api.py \
+  /run/unpack/api/uncloud.sock smoke-1 node-1 ssh://gitsrv@$NODE1/home/gitsrv/app.git /tmp/deploy /tmp/other $commits" \
+  >"$S/build-api.log" 2>&1
+check "build API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/build-api.log")" = 5
+check "built image runs on the machine it was pushed to" \
+  sh_ "$NODE1_VM" 'sudo docker run --rm e2e/app:latest | grep -qx "built by unpack v2"'
+v1=${commits#* }
+check "built images stay on the building machine" sh_ $EDGE_VM "sudo docker run --rm e2e/app:latest | grep -qx 'built by unpack v2' &&
+  sudo docker run --rm e2e/app:${v1:0:12} | grep -qx 'built by unpack v1'"
+check "build checkouts are cleaned up" sh_ $EDGE_VM '! sudo ls /tmp | grep -q unpack-build-'
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

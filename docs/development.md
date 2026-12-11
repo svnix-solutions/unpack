@@ -47,9 +47,11 @@ It builds Linux binaries for your CPU, creates three fresh Ubuntu VMs (`unpack-e
 3. Both nodes join through the real join service, sync and delete their join files.
 4. An app with three replicas runs across the machines and DNS reaches every replica.
 5. Image push reaches all nodes.
-6. The registry accepts machines and blocks local and remote containers.
-7. Spent join keys get 403, a bogus key gets 401.
-8. `systemctl stop unpack-join-server` finishes in under 10 seconds.
+6. A build through the cluster API clones a repository over ssh from `unpack-node1` with a deploy key, builds it
+   on `unpack-edge` and pushes it to `node-1`, where it runs; a pinned host key works and a wrong one fails.
+7. The registry accepts machines and blocks local and remote containers.
+8. Spent join keys get 403, a bogus key gets 401.
+9. `systemctl stop unpack-join-server` finishes in under 10 seconds.
 
 It prints `PASS` or `FAIL` per check and exits non-zero on failure; the logs are in the folder it prints at
 the start.

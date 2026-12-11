@@ -31,6 +31,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/grpcversion"
 	"github.com/svnix-solutions/unpack/internal/journal"
 	apiproxy "github.com/svnix-solutions/unpack/internal/machine/api/proxy"
+	"github.com/svnix-solutions/unpack/internal/machine/build"
 	"github.com/svnix-solutions/unpack/internal/machine/caddyconfig"
 	"github.com/svnix-solutions/unpack/internal/machine/caddystorage"
 	"github.com/svnix-solutions/unpack/internal/machine/cluster"
@@ -346,6 +347,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterCaddyServer(machineAPIServer, caddyServer)
 	pb.RegisterCaddyStorageServer(machineAPIServer, caddyStorageServer)
 	pb.RegisterJoinServer(machineAPIServer, newJoinKeysServer(joinDataDir))
+	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
