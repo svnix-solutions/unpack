@@ -49,6 +49,23 @@ A multi-use key stays valuable until it expires or runs out, and a machine that 
 Revoking a key stops future joins with it. It doesn't remove machines that already joined: use
 `unpack machine rm` for that.
 
+### From the cluster API
+
+`unpackd` serves the same keys over the cluster's gRPC API, in the `Join` service (`api/pb/join.proto`), so
+tools such as the web console can manage them without SSH access to the join service's machine. It reads the
+default data directory, `/var/lib/unpack-join`, and works once the service has started there (it has a
+`tls.pem`).
+
+| Call | Does |
+|---|---|
+| `ListJoinKeys` | Whether this machine runs the join service, and its keys. Send it to all machines (`machines: *`) to find the one that does |
+| `CreateJoinKey` | `key create`: the same options, and the join string in the answer. `FailedPrecondition` if the service isn't set up on the machine |
+| `RevokeJoinKey` | `key revoke` |
+
+Send `CreateJoinKey` and `RevokeJoinKey` to the machine that runs the service (`machine: NAME`). Go clients call
+`ListJoinKeys`, `CreateJoinKey` and `RevokeJoinKey` on `pkg/client`'s `Client`. Like `key list`, `ListJoinKeys`
+never returns secrets or join strings: only their hashes are stored.
+
 ## Run the agent
 
 ```sh

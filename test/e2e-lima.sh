@@ -91,6 +91,13 @@ for vm in $NODE_VMS; do
 done
 sh_ $EDGE_VM 'unpack machine ls 2>/dev/null' | tee "$S/machines.txt"
 check "cluster has 3 machines Up" test "$(grep -c ' Up ' "$S/machines.txt")" = 3
+probe=${NODE_VMS##* }
+# The socket is root's on the nodes. Root's pip would collide with Debian's packages, so they go in their own folder.
+sh_ "$probe" "cd /tmp/unpack && pip install -q --target /tmp/pydeps grpcio grpcio-tools 2>/dev/null
+  sudo PYTHONPATH=/tmp/pydeps timeout 120 python3 test/join_keys_api.py /run/unpack/api/uncloud.sock smoke-1 \
+  https://$EDGE:8443" \
+  >"$S/join-keys-api.log" 2>&1
+check "join keys API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/join-keys-api.log")" = 5
 
 echo "== 6. App across nodes"
 sh_ $EDGE_VM 'unpack run -n hello --replicas 3 traefik/whoami >/dev/null 2>&1; sleep 5

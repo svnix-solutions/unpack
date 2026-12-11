@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "api/pb/common.proto";
+
+// Join manages the keys of the join service (unpackd join serve), on the machine that runs it. Keys are files in
+// the service's data directory, so each machine answers for its own service only: send ListJoinKeys to all
+// machines ("machines" metadata) to find the ones that run it, then the other calls to one ("machine").
+service Join {
+  rpc ListJoinKeys(google.protobuf.Empty) returns (ListJoinKeysResponse);
+  // CreateJoinKey fails with FailedPrecondition if the join service isn't set up on the machine.
+  rpc CreateJoinKey(CreateJoinKeyRequest) returns (CreateJoinKeyResponse);
+  // RevokeJoinKey stops new joins with the key. Machines that already joined with it stay in the cluster.
+  rpc RevokeJoinKey(RevokeJoinKeyRequest) returns (google.protobuf.Empty);
+}
+
+message JoinKey {
+  string id = 1;
+  // Machine name a node joining with the key gets. Empty means the node's hostname.
+  string name = 2;
+  // How many different nodes may join with the key.
+  int32 uses = 3;
+  // New nodes can't join with the key after this time.
+  google.protobuf.Timestamp expires = 4;
+  // IDs of the machines that joined with the key.
+  repeated string machine_ids = 5;
+}
+
+message ListJoinKeysResponse {
+  // One per machine the request was sent to, or one without metadata when it wasn't proxied.
+  repeated MachineJoinKeys messages = 1;
+}
+
+message MachineJoinKeys {
+  Metadata metadata = 1;
+  // Whether the join service is set up on this machine. When false, keys is empty.
+  bool enabled = 2;
+  repeated JoinKey keys = 3;
+}
+
+message CreateJoinKeyRequest {
+  // Address nodes use to reach the join service, e.g. https://203.0.113.10:8443.
+  string url = 1;
+  // Machine name, only for a key with one use. Empty: the node's hostname.
+  string name = 2;
+  // How many different nodes may use the key. 0 means 1.
+  int32 uses = 3;
+  // How long new nodes may use the key. Unset means 24 hours.
+  google.protobuf.Duration ttl = 4;
+}
+
+message CreateJoinKeyResponse {
+  JoinKey key = 1;
+  // The join string to give the node: URL#PIN.SECRET. It's shown only here; only a hash of the secret is stored.
+  string join_string = 2;
+}
+
+message RevokeJoinKeyRequest {
+  string id = 1;
+}

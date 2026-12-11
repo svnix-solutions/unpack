@@ -345,6 +345,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterDockerServer(machineAPIServer, m.dockerServer)
 	pb.RegisterCaddyServer(machineAPIServer, caddyServer)
 	pb.RegisterCaddyStorageServer(machineAPIServer, caddyStorageServer)
+	pb.RegisterJoinServer(machineAPIServer, newJoinKeysServer(joinDataDir))
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 

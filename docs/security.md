@@ -63,6 +63,10 @@ Do this:
 3. Revoke keys you no longer need: `unpackd join key revoke ID`.
 4. Limit TCP 8443 to the networks nodes join from.
 
+The cluster API's `Join` service manages the same keys (see [Join service](join-service.md#from-the-cluster-api)),
+so anyone with access to the cluster API can create keys. That adds no new access: the cluster API can already run
+any container on any machine.
+
 The join service runs with access to the `unpackd` socket, so a compromise of it is a compromise of the
 cluster. It is a small Go HTTPS handler with request size limits and timeouts, but treat it as a sensitive
 service and only expose it when you're adding nodes.

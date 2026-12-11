@@ -31,7 +31,7 @@ func Run(ctx context.Context, args []string) error {
 		cmd, args = "key "+args[1], args[1:]
 	}
 	fs := flag.NewFlagSet("unpackd join "+cmd, flag.ContinueOnError)
-	dir := fs.String("data", "/var/lib/unpack-join", "data directory")
+	dir := fs.String("data", DefaultDir, "data directory")
 	socket := fs.String("socket", defaultSocket, "unpackd API socket")
 
 	switch cmd {
@@ -62,36 +62,23 @@ func Run(ctx context.Context, args []string) error {
 		return runAgent(ctx, o)
 
 	case "key create":
-		url := fs.String("url", "", "address nodes use to reach this service, e.g. https://203.0.113.10:8443")
-		name := fs.String("name", "", "machine name (default: the node's hostname)")
-		uses := fs.Int("uses", 1, "how many nodes may use the key")
-		ttl := fs.Duration("ttl", 24*time.Hour, "how long the key is valid")
+		var o KeyOptions
+		fs.StringVar(&o.URL, "url", "", "address nodes use to reach this service, e.g. https://203.0.113.10:8443")
+		fs.StringVar(&o.Name, "name", "", "machine name (default: the node's hostname)")
+		fs.IntVar(&o.Uses, "uses", 1, "how many nodes may use the key")
+		fs.DurationVar(&o.TTL, "ttl", 24*time.Hour, "how long the key is valid")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if *name != "" && (!validName(*name) || *uses != 1) {
-			return errors.New("--name must be a lowercase DNS label and can't be combined with --uses")
-		}
-		if *uses < 1 || *ttl <= 0 {
-			return errors.New("--uses and --ttl must be positive")
-		}
-		_, pin, err := certificate(*dir)
+		// Unlike CreateKey, this creates the certificate if the service hasn't run yet.
+		joinString, k, err := createKey(*dir, o)
 		if err != nil {
 			return err
 		}
-		if _, _, _, err := parseJoin(*url + "#" + pin + ".x"); err != nil {
-			return errors.New("--url must look like https://203.0.113.10:8443")
-		}
-		return withKeys(*dir, func(s *keyStore, save func() error) error {
-			secret, k := s.create(*name, *uses, *ttl)
-			if err := save(); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "Key %s, valid for %d node(s) until %s. Shown only once:\n",
-				k.ID, k.Uses, k.Expires.Format(time.RFC3339))
-			fmt.Printf("%s#%s.%s\n", strings.TrimRight(*url, "/"), pin, secret)
-			return nil
-		})
+		fmt.Fprintf(os.Stderr, "Key %s, valid for %d node(s) until %s. Shown only once:\n",
+			k.ID, k.Uses, k.Expires.Format(time.RFC3339))
+		fmt.Println(joinString)
+		return nil
 
 	case "key list":
 		if err := fs.Parse(args[1:]); err != nil {
@@ -114,7 +101,7 @@ func Run(ctx context.Context, args []string) error {
 			n := len(s.Keys)
 			s.Keys = slices.DeleteFunc(s.Keys, func(k *joinKey) bool { return k.ID == fs.Arg(0) })
 			if len(s.Keys) == n {
-				return errors.New("no such key")
+				return ErrNoSuchKey
 			}
 			return save()
 		})
