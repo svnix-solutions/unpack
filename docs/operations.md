@@ -7,6 +7,7 @@
 | `/usr/local/bin/unpackd` | Daemon, installed by `scripts/install.sh` (`/usr/bin/unpackd` on Flatcar) |
 | `/etc/systemd/system/unpack.service`, `unpack.socket` | Daemon units |
 | `/var/lib/unpack` | Machine state, WireGuard keys and the Corrosion database (`corrosion/`) |
+| `/var/lib/unpack/metrics.db` | Resource usage history of the machine and its containers ([metrics](metrics.md)). Safe to delete while `unpackd` is stopped |
 | `/run/unpack/api/uncloud.sock` | API socket for the CLI (group `unpack`) |
 | `/var/lib/unpack-join` | Join service data: `keys.json`, `tls.pem`, `lock` |
 | `/etc/unpack/join` | Join string on a new node, deleted after joining |

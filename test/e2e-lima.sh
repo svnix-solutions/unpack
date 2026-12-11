@@ -139,6 +139,13 @@ check "built images stay on the building machine" sh_ $EDGE_VM "sudo docker run 
   sudo docker run --rm e2e/app:${v1:0:12} | grep -qx 'built by unpack v1'"
 check "build checkouts are cleaned up" sh_ $EDGE_VM '! sudo ls /tmp | grep -q unpack-build-'
 
+echo "== 6c. Metrics"
+# Every machine runs a hello replica from step 6. Takes about 2 minutes, to wait for a per-minute rollup.
+sh_ "$probe" "cd /tmp/unpack && sudo PYTHONPATH=/tmp/pydeps timeout 300 python3 test/metrics_api.py \
+  /run/unpack/api/uncloud.sock 3 hello" >"$S/metrics-api.log" 2>&1
+check "metrics API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/metrics-api.log")" = 5
+check "each machine keeps its own metrics database" sh_ $EDGE_VM 'sudo test -s /var/lib/unpack/metrics.db'
+
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'
 check "registry: local container blocked" \
