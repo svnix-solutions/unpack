@@ -99,6 +99,8 @@ type fakeDocker struct {
 	tagged     []string
 	pushed     []string
 	removed    []string
+	// pushLimit, if set, makes pushes fail once that many succeeded.
+	pushLimit int
 }
 
 func (f *fakeDocker) ImageBuild(ctx context.Context, buildContext io.Reader, opts dockerbuild.ImageBuildOptions) (
@@ -142,6 +144,9 @@ func (f *fakeDocker) ImagePush(_ context.Context, ref string, opts image.PushOpt
 	defer f.mu.Unlock()
 	if opts.RegistryAuth == "" {
 		return nil, errors.New("missing registry auth")
+	}
+	if f.pushLimit > 0 && len(f.pushed) >= f.pushLimit {
+		return nil, errors.New("connection refused")
 	}
 	f.pushed = append(f.pushed, ref)
 	return io.NopCloser(strings.NewReader(`{"status":"Pushed"}`)), nil
@@ -189,6 +194,7 @@ func newHarness(t *testing.T) *harness {
 		docker: &fakeDocker{buildBody: buildkitOutput(t)},
 		targets: map[string]Target{
 			"m2": {ID: "m2", Name: "machine-2", UnregistryAddr: "10.210.1.1:51500"},
+			"m3": {ID: "m3", Name: "machine-3", UnregistryAddr: "10.210.2.1:51500"},
 		},
 	}
 	h.server = NewServer(h.docker, func() string { return "m1" }, func(_ context.Context, ids []string) ([]Target, error) {
@@ -345,6 +351,24 @@ func TestBuildImage(t *testing.T) {
 		_, err := h.run(context.Background(), &pb.BuildImageRequest{RepoUrl: repo.url, Image: "app"})
 		assert.Equal(t, codes.Aborted, status.Code(err))
 		assert.ErrorContains(t, err, `Dockerfile "Dockerfile" not found`)
+	})
+
+	t.Run("a failed push reports the machines pushed before it", func(t *testing.T) {
+		h := newHarness(t)
+		h.docker.pushLimit = 1 // One tag: the push to m2 works, the one to m3 fails.
+		events, err := h.run(context.Background(), &pb.BuildImageRequest{
+			RepoUrl: repo.url, ContextPath: "app", Image: "app", PushMachineIds: []string{"m2", "m3"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "push to machine 'machine-3'")
+		var pushed []string
+		for _, e := range events {
+			if id := e.GetPushedMachineId(); id != "" {
+				pushed = append(pushed, id)
+			}
+			assert.Nil(t, e.GetResult())
+		}
+		assert.Equal(t, []string{"m2"}, pushed)
 	})
 
 	t.Run("unknown push machine", func(t *testing.T) {

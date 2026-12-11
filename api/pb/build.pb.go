@@ -405,6 +405,7 @@ type BuildImageEvent struct {
 	//	*BuildImageEvent_Phase
 	//	*BuildImageEvent_Log
 	//	*BuildImageEvent_Result
+	//	*BuildImageEvent_PushedMachineId
 	Event         isBuildImageEvent_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -474,6 +475,15 @@ func (x *BuildImageEvent) GetResult() *BuildResult {
 	return nil
 }
 
+func (x *BuildImageEvent) GetPushedMachineId() string {
+	if x != nil {
+		if x, ok := x.Event.(*BuildImageEvent_PushedMachineId); ok {
+			return x.PushedMachineId
+		}
+	}
+	return ""
+}
+
 type isBuildImageEvent_Event interface {
 	isBuildImageEvent_Event()
 }
@@ -491,11 +501,19 @@ type BuildImageEvent_Result struct {
 	Result *BuildResult `protobuf:"bytes,3,opt,name=result,proto3,oneof"`
 }
 
+type BuildImageEvent_PushedMachineId struct {
+	// A push machine that now has the image, sent after each push, so a caller knows which machines got it even
+	// if a later push fails.
+	PushedMachineId string `protobuf:"bytes,4,opt,name=pushed_machine_id,json=pushedMachineId,proto3,oneof"`
+}
+
 func (*BuildImageEvent_Phase) isBuildImageEvent_Event() {}
 
 func (*BuildImageEvent_Log) isBuildImageEvent_Event() {}
 
 func (*BuildImageEvent_Result) isBuildImageEvent_Event() {}
+
+func (*BuildImageEvent_PushedMachineId) isBuildImageEvent_Event() {}
 
 type BuildPhase struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -667,11 +685,12 @@ const file_api_pb_build_proto_rawDesc = "" +
 	"knownHosts\"@\n" +
 	"\fGitTokenAuth\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x14\n" +
-	"\x05token\x18\x02 \x01(\tR\x05token\"\x83\x01\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"\xb1\x01\n" +
 	"\x0fBuildImageEvent\x12'\n" +
 	"\x05phase\x18\x01 \x01(\v2\x0f.api.BuildPhaseH\x00R\x05phase\x12\x12\n" +
 	"\x03log\x18\x02 \x01(\tH\x00R\x03log\x12*\n" +
-	"\x06result\x18\x03 \x01(\v2\x10.api.BuildResultH\x00R\x06resultB\a\n" +
+	"\x06result\x18\x03 \x01(\v2\x10.api.BuildResultH\x00R\x06result\x12,\n" +
+	"\x11pushed_machine_id\x18\x04 \x01(\tH\x00R\x0fpushedMachineIdB\a\n" +
 	"\x05event\"\x9a\x01\n" +
 	"\n" +
 	"BuildPhase\x12+\n" +
@@ -750,6 +769,7 @@ func file_api_pb_build_proto_init() {
 		(*BuildImageEvent_Phase)(nil),
 		(*BuildImageEvent_Log)(nil),
 		(*BuildImageEvent_Result)(nil),
+		(*BuildImageEvent_PushedMachineId)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

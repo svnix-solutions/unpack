@@ -154,6 +154,9 @@ func (s *Server) run(ctx context.Context, opts *buildOptions, targets []Target, 
 			return nil, fmt.Errorf("push to machine '%s': %w", t.Name, err)
 		}
 		result.PushedMachineIds = append(result.PushedMachineIds, t.ID)
+		if err = out.pushed(t.ID); err != nil {
+			return nil, err
+		}
 	}
 
 	return result, nil
@@ -190,6 +193,10 @@ func (e *eventSender) phase(p pb.BuildPhase_Phase, machineID string) error {
 	return e.send(&pb.BuildImageEvent{Event: &pb.BuildImageEvent_Phase{
 		Phase: &pb.BuildPhase{Phase: p, MachineId: machineID},
 	}})
+}
+
+func (e *eventSender) pushed(machineID string) error {
+	return e.send(&pb.BuildImageEvent{Event: &pb.BuildImageEvent_PushedMachineId{PushedMachineId: machineID}})
 }
 
 func (e *eventSender) log(line string) error {
