@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -129,6 +130,7 @@ func (c *Corrosion) logOnFailure(t testing.TB) {
 // when the test completes.
 func Run(t testing.TB, schema string) *corrosion.APIClient {
 	t.Helper()
+	requireDocker(t)
 
 	corro, err := Start(t.Context(), schema)
 	require.NoError(t, err)
@@ -156,6 +158,7 @@ type Shared struct {
 // if Corrosion fails to start.
 func (s *Shared) Client(t testing.TB) *corrosion.APIClient {
 	t.Helper()
+	requireDocker(t)
 
 	s.once.Do(func() {
 		// Don't use the test context because Corrosion outlives the test that starts it.
@@ -196,4 +199,39 @@ func containerLogs(ctr *testcontainers.DockerContainer) (string, error) {
 
 	logs, err := io.ReadAll(rc)
 	return string(logs), err
+}
+
+var (
+	dockerOnce sync.Once
+	dockerErr  error
+)
+
+// requireDocker skips the test when Docker can't be reached, so `go test ./...` works without it. In CI (the CI
+// variable is set) it fails the test instead, so a broken Docker there can't silently skip these tests.
+func requireDocker(t testing.TB) {
+	t.Helper()
+	dockerOnce.Do(func() { dockerErr = dockerHealth() })
+	if dockerErr == nil {
+		return
+	}
+	if os.Getenv("CI") != "" {
+		t.Fatalf("Docker isn't reachable, and these tests run Corrosion in it: %v", dockerErr)
+	}
+	t.Skipf("Docker isn't reachable, so tests that run Corrosion in it are skipped: %v", dockerErr)
+}
+
+// dockerHealth checks that testcontainers can reach a Docker daemon. testcontainers panics when it finds no
+// Docker host at all, so that's turned into an error.
+func dockerHealth() (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	provider, err := testcontainers.ProviderDocker.GetProvider()
+	if err != nil {
+		return err
+	}
+	defer provider.Close()
+	return provider.Health(context.Background())
 }

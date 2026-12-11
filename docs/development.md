@@ -33,7 +33,7 @@ checked-in code doesn't match the `.proto` files.
 
 | Test | Runs on | Command |
 |---|---|---|
-| Unit tests | Any OS | `go test ./...` |
+| Unit tests | Any OS. The tests that run Corrosion need Docker; without it they're skipped with a message (in CI, where `CI` is set, they fail instead) | `go test ./...` |
 | Vet | Any OS | `GOOS=linux go vet ./...` |
 | Join e2e: the join service and agent against simulated daemons built from the real `.proto` files | Linux or macOS, Python 3 | `pip install grpcio grpcio-tools && go build -o /tmp/unpackd ./cmd/unpackd && python3 test/join_e2e.py /tmp/unpackd join` |
 | Smoke: the real daemon on one machine, DNS, an app and the registry lockdown | A throwaway Linux machine with Docker, sudo and sshd | `test/smoke.sh DIR_WITH_LINUX_BINARIES` |
