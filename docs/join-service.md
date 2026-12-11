@@ -87,7 +87,7 @@ The agent:
 
 1. Does nothing if the machine is already a cluster member.
 2. Asks the local `unpackd` for the node's WireGuard public key and endpoints.
-3. Sends them with the key to the join service, retrying until it answers.
+3. Sends them with the key to the join service, retrying until it answers. It stops if the key needs replacing.
 4. Hands the answer to the local `unpackd`, which joins the cluster.
 5. Deletes the join file and waits for the first sync.
 
@@ -104,8 +104,9 @@ The agent:
 | `cluster is not available, see the join service log` (502) | The service can't reach its local `unpackd` | `journalctl -u unpack-join-server` and `-u unpack` on the service machine |
 | `node joined but can't sync` | The node can't reach another machine's WireGuard port | Open UDP 51820 on at least one machine the node can reach |
 
-The agent keeps retrying on every error, including the ones that need a new key, so a node with a bad key
-retries forever. Check `journalctl -u unpack-join` on the node.
+The agent retries every `--retry` while the service can't be reached or answers 409, 502 or 503. When the
+answer needs a new key (401 or 403), it stops with that answer and exits 1, so `systemctl status unpack-join`
+shows it failed. Put a new join string in the join file and `systemctl restart unpack-join`.
 
 A node that registered but lost the answer (for example, it rebooted mid-join) can ask again with the same
 key, even after the key expired, and gets the same answer.

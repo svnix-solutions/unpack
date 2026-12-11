@@ -46,13 +46,22 @@ func runAgent(ctx context.Context, o agentOptions) error {
 	}
 	uc := newDaemon(o.socket)
 
-	// Keep trying: the network, unpackd or the join service may not be up yet.
+	// Keep trying: the network, unpackd or the join service may not be up yet. A key the service refuses won't
+	// start working, so that ends the agent.
 	for {
 		err := joinOnce(ctx, uc, endpoint, pin, key, o)
 		if err == nil {
 			break
 		}
-		slog.Warn("Not joined yet, will retry.", "err", err, "retry_in", o.retry)
+		var refused *refusedError
+		if errors.As(err, &refused) && refused.needsNewKey() {
+			return fmt.Errorf("%w: put a new join string in %s and restart the agent", err, o.joinFile)
+		}
+		if errors.As(err, &refused) {
+			slog.Error("The join service refused the node, will retry.", "err", err, "retry_in", o.retry)
+		} else {
+			slog.Warn("Not joined yet, will retry.", "err", err, "retry_in", o.retry)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -168,7 +177,26 @@ func requestJoin(ctx context.Context, endpoint, pin string, r joinRequest) (*joi
 		return nil, fmt.Errorf("join service: HTTP %d: %w", hresp.StatusCode, err)
 	}
 	if hresp.StatusCode != http.StatusOK {
+		if hresp.StatusCode >= 400 && hresp.StatusCode < 500 {
+			return nil, &refusedError{status: hresp.StatusCode, msg: resp.Error}
+		}
 		return nil, fmt.Errorf("join service: %s (HTTP %d)", resp.Error, hresp.StatusCode)
 	}
 	return &resp, nil
+}
+
+// refusedError is the join service turning the request down, as opposed to not answering.
+type refusedError struct {
+	status int
+	msg    string
+}
+
+func (e *refusedError) Error() string {
+	return fmt.Sprintf("join service: %s (HTTP %d)", e.msg, e.status)
+}
+
+// needsNewKey reports whether only a new key can help: the key is unknown, revoked, expired or used up, or this
+// node was removed. A taken name (409) can be freed, and a bad request may be a passing problem, so those retry.
+func (e *refusedError) needsNewKey() bool {
+	return e.status == http.StatusUnauthorized || e.status == http.StatusForbidden
 }
