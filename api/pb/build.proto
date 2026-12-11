@@ -67,6 +67,9 @@ message BuildImageEvent {
     // A line of build output.
     string log = 2;
     BuildResult result = 3;
+    // A push machine that now has the image, sent after each push, so a caller knows which machines got it even
+    // if a later push fails.
+    string pushed_machine_id = 4;
   }
 }
 

@@ -12,7 +12,8 @@ import (
 )
 
 // BuildImage builds an image from a git repository on the machine (name or ID) and pushes it to opts.PushMachines.
-// onEvent, if not nil, gets the build's progress as it happens. Cancelling ctx stops the build.
+// onEvent, if not nil, gets the build's progress as it happens. Cancelling ctx stops the build. If the build fails
+// after pushing to some machines, the result with the error lists them in PushedMachineIDs.
 func (cli *Client) BuildImage(
 	ctx context.Context, machine string, opts api.BuildImageOptions, onEvent func(api.BuildEvent),
 ) (api.BuildResult, error) {
@@ -55,13 +56,14 @@ func (cli *Client) BuildImage(
 	if err != nil {
 		return api.BuildResult{}, err
 	}
+	var pushed []string
 	for {
 		ev, err := stream.Recv()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return api.BuildResult{}, errors.New("the build ended without a result")
+				err = errors.New("the build ended without a result")
 			}
-			return api.BuildResult{}, err
+			return api.BuildResult{PushedMachineIDs: pushed}, err
 		}
 		switch e := ev.Event.(type) {
 		case *pb.BuildImageEvent_Result:
@@ -80,6 +82,11 @@ func (cli *Client) BuildImage(
 		case *pb.BuildImageEvent_Log:
 			if onEvent != nil {
 				onEvent(api.BuildEvent{Log: e.Log})
+			}
+		case *pb.BuildImageEvent_PushedMachineId:
+			pushed = append(pushed, e.PushedMachineId)
+			if onEvent != nil {
+				onEvent(api.BuildEvent{PushedMachineID: e.PushedMachineId})
 			}
 		}
 	}

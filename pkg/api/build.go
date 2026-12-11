@@ -41,12 +41,14 @@ const (
 	BuildPhasePushing  BuildPhase = "pushing"
 )
 
-// BuildEvent is progress from a running build: either a new phase or a line of output.
+// BuildEvent is progress from a running build: a new phase, a line of output, or a finished push.
 type BuildEvent struct {
 	Phase BuildPhase
 	// MachineID is the machine being pushed to, for BuildPhasePushing.
 	MachineID string
 	Log       string
+	// PushedMachineID is a push machine that now has the image.
+	PushedMachineID string
 }
 
 // BuildResult describes a finished build.
@@ -56,7 +58,9 @@ type BuildResult struct {
 	// ImageID is the content digest of the image config.
 	ImageID string
 	// Tags are the full image references, the short commit tag first.
-	Tags             []string
+	Tags []string
+	// PushedMachineIDs are the push machines that got the image. BuildImage also returns them with an error, as
+	// a failed push can follow successful ones.
 	PushedMachineIDs []string
 	// HostKey is the ssh server's host key in known_hosts format, for ssh repositories.
 	HostKey string
