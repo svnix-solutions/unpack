@@ -1,0 +1,124 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "api/pb/common.proto";
+
+// Metrics serves the resource usage each machine collects about itself and its containers. Each machine samples every
+// 15 seconds and keeps its own history: the samples for a few hours, then per-minute averages and maxima for days.
+// Current and Query can be sent to many machines at once ("machines" metadata); each machine answers for itself.
+service Metrics {
+  // Current returns the latest sample of the machine, its filesystems and its running containers.
+  rpc Current(google.protobuf.Empty) returns (CurrentMetricsResponse);
+  // Query returns the history of the machine's entities in a time range.
+  rpc Query(QueryMetricsRequest) returns (QueryMetricsResponse);
+  // GetRetention returns how long machines keep metrics. It's a cluster-wide setting.
+  rpc GetRetention(google.protobuf.Empty) returns (MetricsRetention);
+  // SetRetention changes how long every machine in the cluster keeps metrics. It fails with InvalidArgument when a
+  // window is outside its bounds. Machines apply it within a minute.
+  rpc SetRetention(MetricsRetention) returns (MetricsRetention);
+}
+
+// MetricsEntity is something a machine reports metrics about.
+message MetricsEntity {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The machine itself. Its id is "machine".
+    MACHINE = 1;
+    // A filesystem of the machine. Its id is "fs:" and the path, and its name is the path.
+    FILESYSTEM = 2;
+    // A container. Its id is the container ID and its name the container name.
+    CONTAINER = 3;
+  }
+  Kind kind = 1;
+  string id = 2;
+  string name = 3;
+  // Service the container belongs to, if any.
+  string service_id = 4;
+  string service_name = 5;
+}
+
+message CurrentMetricsResponse {
+  // Must contain only one repeated messages field to allow broadcasting requests to multiple machines.
+  repeated MachineCurrentMetrics messages = 1;
+}
+
+message MachineCurrentMetrics {
+  Metadata metadata = 1;
+  // Time of the sample. Unset if the machine hasn't sampled yet.
+  google.protobuf.Timestamp time = 2;
+  repeated EntityMetrics entities = 3;
+  // Why container metrics are missing, e.g. on a machine using cgroup v1. Empty when they're collected.
+  string containers_unavailable = 4;
+}
+
+message EntityMetrics {
+  MetricsEntity entity = 1;
+  // Metric values by name, see the metric list in docs/metrics.md. A metric without a value, such as a rate on the
+  // first sample after a restart, is missing.
+  map<string, double> values = 2;
+  // Docker health of a container: "", "starting", "healthy" or "unhealthy".
+  string health = 3;
+}
+
+message QueryMetricsRequest {
+  enum Resolution {
+    // Samples if the range starts within the sample window, otherwise minutes.
+    AUTO = 0;
+    // Every sample, about 15 seconds apart.
+    SAMPLES = 1;
+    // Per-minute averages and maxima.
+    MINUTES = 2;
+  }
+  google.protobuf.Timestamp start = 1;
+  // Unset means now.
+  google.protobuf.Timestamp end = 2;
+  Resolution resolution = 3;
+  // Entities to return, by id. Empty with no service_ids means all.
+  repeated string entity_ids = 4;
+  // Return the containers of these services, also ones that have been removed.
+  repeated string service_ids = 5;
+  // Metrics to return, by name. Empty means all.
+  repeated string metrics = 6;
+}
+
+message QueryMetricsResponse {
+  // Must contain only one repeated messages field to allow broadcasting requests to multiple machines.
+  repeated MachineMetricsSeries messages = 1;
+}
+
+message MachineMetricsSeries {
+  Metadata metadata = 1;
+  QueryMetricsRequest.Resolution resolution = 2;
+  repeated MetricsSeries series = 3;
+}
+
+// MetricsSeries is the history of one entity, as columns: one time per point, and one value list per metric with the
+// same length. A missing value is NaN.
+message MetricsSeries {
+  MetricsEntity entity = 1;
+  // Unix time in seconds of each point: the sample time, or the start of the minute.
+  repeated int64 times = 2;
+  repeated MetricColumn columns = 3;
+}
+
+message MetricColumn {
+  string metric = 1;
+  // The sample values, or the per-minute averages.
+  repeated double values = 2;
+  // The per-minute maxima. Empty at sample resolution, and for metrics that don't change within a minute: cpu_count,
+  // mem_total, mem_limit, swap_total, fs_total and restarts.
+  repeated double max = 3;
+}
+
+// MetricsRetention is how long machines keep metrics, in seconds.
+message MetricsRetention {
+  // How long samples are kept, 1 to 24 hours. Default 6 hours.
+  int64 samples_seconds = 1;
+  // How long per-minute values are kept, 1 to 30 days and not shorter than samples. Default 7 days.
+  int64 minutes_seconds = 2;
+}
