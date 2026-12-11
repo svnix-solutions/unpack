@@ -42,6 +42,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
+	"github.com/svnix-solutions/unpack/internal/machine/stats"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/internal/secret"
 	"github.com/svnix-solutions/unpack/internal/version"
@@ -215,6 +216,8 @@ type Machine struct {
 	clusterAPIServer *grpc.Server
 	// streamCanceller ends the streams still open on the machine and cluster API servers when the machine shuts down.
 	streamCanceller *grpcshutdown.StreamCanceller
+	// stats samples the machine and its containers and keeps their history.
+	stats *stats.Service
 
 	// mu protects the Machine from concurrent reads and writes.
 	mu sync.RWMutex
@@ -340,6 +343,20 @@ func NewMachine(config *Config) (*Machine, error) {
 
 	leaseServer := distlockgrpc.NewServer(distlock.NewMemoryStore())
 
+	statsDB, err := stats.OpenDB(filepath.Join(config.DataDir, stats.DBFileName))
+	if err != nil {
+		return nil, fmt.Errorf("init metrics database: %w", err)
+	}
+	statsSettings, err := corroStore.Keyspace(stats.RetentionNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for metrics settings: %w", err)
+	}
+	m.stats = stats.NewService(stats.NewCollector(stats.CollectorConfig{
+		Docker:             config.DockerClient,
+		Filesystems:        []string{config.DataDir},
+		WireGuardInterface: network.WireGuardInterfaceName,
+	}), statsDB, statsSettings)
+
 	machineAPIServer := grpc.NewServer(grpc.StreamInterceptor(streamCanceller.Interceptor))
 	pb.RegisterMachineServer(machineAPIServer, m)
 	pb.RegisterClusterServer(machineAPIServer, c)
@@ -348,6 +365,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterCaddyStorageServer(machineAPIServer, caddyStorageServer)
 	pb.RegisterJoinServer(machineAPIServer, newJoinKeysServer(joinDataDir))
 	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
+	pb.RegisterMetricsServer(machineAPIServer, m.stats)
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
@@ -495,6 +513,11 @@ func (m *Machine) Run(ctx context.Context) error {
 		}
 		return nil
 	})
+	// Sample the machine's resource usage. It runs before the machine is in a cluster, then uses the default retention.
+	errGroup.Go(func() error {
+		return m.stats.Run(ctx)
+	})
+
 	// Signal that the machine is ready.
 	close(m.started)
 
