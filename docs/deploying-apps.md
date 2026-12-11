@@ -92,8 +92,32 @@ each other.
 - **Builds:** services with `build:` are built with your local Docker during `unpack deploy` and pushed to the
   machines. Use `--no-build`, `--no-cache`, `--build-arg` and `--build-pull` to control it, or `unpack build`
   to build only.
+- **Builds on a machine, from git:** the `Build` service of the cluster API (`api/pb/build.proto`) builds an
+  image from a git repository on a machine you choose, then pushes it to other machines. See
+  [Building from git](#building-from-git).
 
 `unpack images` lists images on each machine; `unpack image rm` removes them.
+
+### Building from git
+
+Tools such as the web console build without a laptop: `BuildImage`, sent to one machine (`machine: NAME`),
+clones a repository, builds it with that machine's Docker (BuildKit), and pushes the image to the machines in
+`push_machine_ids` through their embedded registry. Go clients call `BuildImage` on `pkg/client`'s `Client`.
+
+| Setting | |
+|---|---|
+| Repository | `https://host/path` or `ssh://user@host/path` (or `user@host:path`). No `http://`, `git://` or local paths |
+| Credentials | A token for https, or a private key (a read-only deploy key) for ssh. Held in memory for the build only |
+| Host key | For ssh: the trusted keys in `known_hosts` format. If none are given, the server's key is trusted and returned in the result, to pin for the next build |
+| Ref | A branch, tag or full commit SHA; the default branch if empty |
+| Context and Dockerfile | Relative to the repository and the context, and they can't leave the repository, symlinks included. `.dockerignore` applies |
+| Image | A name without a tag. It's tagged with the first 12 characters of the commit, and with an optional extra tag such as `latest` |
+
+The machine streams the build log while it works, and ends with the commit, the image ID and the tags. It runs
+one build at a time (`ResourceExhausted` for another), stops after the timeout (30 minutes by default, at most
+3 hours), and stops the build if the call is cancelled. The checkout is deleted afterwards; Docker's build cache
+stays on the machine. Pushing needs Docker's containerd image store on the receiving machines, like
+`unpack image push`.
 
 ## Volumes
 

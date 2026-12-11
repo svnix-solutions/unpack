@@ -31,6 +31,7 @@ type Client struct {
 	// from generic Docker operations.
 	Docker *docker.Client
 	join   pb.JoinClient
+	build  pb.BuildClient
 	leases distlockgrpc.LeaseClient
 }
 
@@ -60,6 +61,7 @@ func New(ctx context.Context, connector Connector) (*Client, error) {
 	c.MachineClient = pb.NewMachineClient(c.conn)
 	c.ClusterClient = pb.NewClusterClient(c.conn)
 	c.join = pb.NewJoinClient(c.conn)
+	c.build = pb.NewBuildClient(c.conn)
 	c.Caddy = &CaddyClient{
 		Storage: pb.NewCaddyStorageClient(c.conn),
 		grpc:    pb.NewCaddyClient(c.conn),

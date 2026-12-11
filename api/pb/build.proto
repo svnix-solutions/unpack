@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/duration.proto";
+
+// Build builds Docker images from git repositories on a machine. Send BuildImage to the machine that should build
+// ("machine" metadata). It clones the repository, builds the image with the machine's Docker, and can then push the
+// image to other machines in the cluster through their embedded registry.
+service Build {
+  // BuildImage streams the build's progress and ends with a result. It fails with ResourceExhausted if the machine is
+  // already building, and with DeadlineExceeded when the build takes longer than its timeout. Cancelling the call
+  // stops the build. Credentials in the request are only held in memory for the build.
+  rpc BuildImage(BuildImageRequest) returns (stream BuildImageEvent);
+}
+
+message BuildImageRequest {
+  // Repository to clone: https://host/path or ssh://user@host[:port]/path, or the scp-like user@host:path.
+  string repo_url = 1;
+  GitAuth auth = 2;
+  // Branch, tag or full commit SHA. Empty means the repository's default branch.
+  string ref = 3;
+  // Build context, relative to the repository root. Empty means the root.
+  string context_path = 4;
+  // Dockerfile, relative to the build context. Empty means "Dockerfile".
+  string dockerfile = 5;
+  map<string, string> build_args = 6;
+  // Image name without a tag, e.g. "myapp" or "registry.example.com/team/myapp". The image is tagged with the short
+  // commit SHA.
+  string image = 7;
+  // Optional second tag, e.g. "latest".
+  string extra_tag = 8;
+  // IDs of other machines to push the image to after the build. The building machine always keeps it.
+  repeated string push_machine_ids = 9;
+  // Zero means the default, 30 minutes. The clone, the build and the pushes all count.
+  google.protobuf.Duration timeout = 10;
+  // Build target stage in a multi-stage Dockerfile. Empty means the last stage.
+  string target = 11;
+}
+
+message GitAuth {
+  oneof method {
+    GitSSHAuth ssh = 1;
+    GitTokenAuth token = 2;
+  }
+}
+
+message GitSSHAuth {
+  // PEM-encoded private key, e.g. a read-only deploy key.
+  string private_key = 1;
+  // Trusted host keys in known_hosts format. Empty means trust the key the server presents (it is returned in the
+  // result, so the caller can pin it for later builds).
+  string known_hosts = 2;
+}
+
+message GitTokenAuth {
+  // Most hosts accept any non-empty user name with a token; GitHub uses "x-access-token" for app tokens.
+  string username = 1;
+  string token = 2;
+}
+
+message BuildImageEvent {
+  oneof event {
+    BuildPhase phase = 1;
+    // A line of build output.
+    string log = 2;
+    BuildResult result = 3;
+  }
+}
+
+message BuildPhase {
+  enum Phase {
+    UNSPECIFIED = 0;
+    CLONING = 1;
+    BUILDING = 2;
+    PUSHING = 3;
+  }
+  Phase phase = 1;
+  // For PUSHING, the machine the image is being pushed to.
+  string machine_id = 2;
+}
+
+message BuildResult {
+  // Full SHA of the commit that was built.
+  string commit = 1;
+  // Image ID (content digest of the image config), e.g. sha256:....
+  string image_id = 2;
+  // Full image references the image was tagged with.
+  repeated string tags = 3;
+  // Machines the image was pushed to.
+  repeated string pushed_machine_ids = 4;
+  // For ssh repositories: the server's host key in known_hosts format, to pin for later builds.
+  string host_key = 5;
+}

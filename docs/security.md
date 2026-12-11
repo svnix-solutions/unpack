@@ -43,6 +43,20 @@ This is checked by `test/smoke.sh` and `test/e2e-lima.sh`. **Containers with `ne
 privileged containers, run in the host's network and can still reach the registry.** Don't run untrusted
 code that way.
 
+## Builds from git
+
+The `Build` service runs a repository's Dockerfile with the machine's Docker, so whoever can call the cluster
+API can run build steps on any machine, as they can already run containers there. The steps run in BuildKit's
+build containers, not on the host.
+
+- Only `https://` and `ssh://` repositories are cloned, never local paths on the machine.
+- The build context and Dockerfile must stay inside the checkout; symlinks that point out of it are refused, so a
+  repository can't make the machine send its own files to the build.
+- Credentials (a token or an SSH key) are held in memory for the build and never written to disk. Use read-only
+  deploy keys.
+- For ssh, give the trusted host keys. Without them the server's key is trusted on first use and returned, so
+  the caller can pin it; a key that doesn't match a pinned one fails the build.
+
 ## Join keys
 
 - Join secrets are 256-bit random values. Only their SHA-256 hashes are stored.
