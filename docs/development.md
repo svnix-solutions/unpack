@@ -15,6 +15,20 @@ on macOS it needs cgo, so build it on a Mac. Set the version with
 `-ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=X.Y.Z"`; without it the version is
 `999.0.0-dev`.
 
+## Protobuf
+
+The gRPC APIs are defined in `api/pb/*.proto` and `pkg/distlock/grpc/lease.proto`. The generated `*.pb.go` files
+are checked in. After changing a `.proto` file, regenerate them:
+
+```sh
+make proto
+```
+
+The first run installs `buf`, `protoc-gen-go` and `protoc-gen-go-grpc` at pinned versions into `.tools/`, so
+everyone gets the same output. `buf.yaml` sets the import roots (the repo root, and `api/pb/vendor` for
+`google/rpc/status.proto`). `buf.gen.yaml` sets the plugins. CI runs `make proto-check`, which fails if the
+checked-in code doesn't match the `.proto` files.
+
 ## Tests
 
 | Test | Runs on | Command |
@@ -116,7 +130,7 @@ Notes for running Flatcar under QEMU on a Mac:
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pushes to `main`, tags and pull requests:
 
-- **build** (Ubuntu): checks `go.mod` is tidy, builds `unpack` and `unpackd` for linux amd64 and arm64, builds
+- **build** (Ubuntu): checks `go.mod` is tidy and the generated protobuf code is current, builds `unpack` and `unpackd` for linux amd64 and arm64, builds
   the Flatcar sysext images, then runs vet, the join e2e test, unit tests and the smoke test.
 - **macos**: builds the macOS CLI for arm64 and amd64.
 - **release**: on a `v*` tag, publishes the archives, sysext images and `checksums.txt` as a GitHub release.
