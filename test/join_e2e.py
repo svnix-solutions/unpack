@@ -111,19 +111,21 @@ try:
     rc, err, f = agent(n1, k1); assert rc == 0 and "Already a cluster member" in err and not f.exists()
     ok("agent on an existing member does nothing")
 
-    n = Node("thief"); rc, err, f = agent(n, k1, timeout=2); assert rc is None and "already used" in err and not n.joined
-    ok("used key is refused for a second node")
+    # A key only a new one can replace ends the agent, with the reason and what to do.
+    n = Node("thief"); rc, err, f = agent(n, k1, timeout=5); assert rc == 1 and "already used" in err and not n.joined
+    assert "put a new join string in" in err and err.count("join service:") == 1 and f.exists()
+    ok("used key is refused for a second node, and the agent stops")
 
-    n = Node("x"); rc, err, _ = agent(n, k1[:-4] + "AAAA", timeout=2); assert rc is None and "unknown join key" in err and not n.joined
+    n = Node("x"); rc, err, _ = agent(n, k1[:-4] + "AAAA", timeout=5); assert rc == 1 and "unknown join key" in err and not n.joined
     ok("wrong key is refused")
 
     ke = key("--ttl", "1s"); time.sleep(1.2)
-    rc, err, _ = agent(n, ke, timeout=2); assert rc is None and "expired" in err
+    rc, err, _ = agent(n, ke, timeout=5); assert rc == 1 and "expired" in err
     ok("expired key is refused")
 
     base, frag = k1.split("#"); rc, err, _ = agent(n, f"{base}#{'A'*43}.{frag.split('.')[1]}", timeout=2)
     assert rc is None and "certificate doesn't match" in err
-    ok("fake join service is rejected")
+    ok("fake join service is rejected, and the agent keeps trying")
 
     n = Node("retry"); n.fail_join = 2; before = len(edge.machines)
     rc, err, _ = agent(n, key()); assert rc == 0 and "100% ✓" in err and len(edge.machines) == before + 1
@@ -132,11 +134,12 @@ try:
     edge.machines = [m for m in edge.machines if m.name != "retry"]; n.info.id = ""; n.joined = None
     kr = key("--name", "gone"); g = Node("gone"); assert agent(g, kr)[0] == 0
     edge.machines = [m for m in edge.machines if m.name != "gone"]; g.info.id = ""; g.joined = None
-    rc, err, _ = agent(g, kr, timeout=2); assert rc is None and "was removed" in err and not g.joined
+    rc, err, _ = agent(g, kr, timeout=5); assert rc == 1 and "was removed" in err and not g.joined
     ok("removed node can't come back with its old key")
 
     rc, err, _ = agent(Node("y"), key("--name", "ggn-1"), timeout=2); assert rc is None and "already exists" in err
-    ok("duplicate machine name is refused")
+    assert "refused the node, will retry" in err
+    ok("duplicate machine name is refused, and the agent retries in case it's freed")
 
     n = Node("vps-2"); rc, err, _ = agent(n, key(), "--public-ip", "auto", "--wg-port", "51999"); assert rc == 0, err
     assert n.joined.machine.public_ip.ip == ip("203.0.113.9") and n.joined.wireguard_port == 51999
@@ -155,7 +158,7 @@ try:
     kid = [l.split()[0] for l in run("key", "list", "--data", str(data)).stdout.splitlines()[1:]][-1]
     kz = key("--name", "zz"); kid = run("key", "list", "--data", str(data)).stdout.splitlines()[-1].split()[0]
     assert run("key", "revoke", "--data", str(data), kid).returncode == 0
-    z = Node("zz"); rc, err, _ = agent(z, kz, timeout=2); assert rc is None and "unknown join key" in err
+    z = Node("zz"); rc, err, _ = agent(z, kz, timeout=5); assert rc == 1 and "unknown join key" in err
     ok("keys are stored hashed, files are private, revoke works")
 finally:
     svc.terminate()
