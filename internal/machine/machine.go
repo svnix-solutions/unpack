@@ -42,6 +42,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
+	"github.com/svnix-solutions/unpack/internal/machine/snapshot"
 	"github.com/svnix-solutions/unpack/internal/machine/stats"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/internal/secret"
@@ -357,6 +358,13 @@ func NewMachine(config *Config) (*Machine, error) {
 		WireGuardInterface: network.WireGuardInterfaceName,
 	}), statsDB, statsSettings)
 
+	snapshotSettings, err := corroStore.Keyspace(snapshot.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for snapshot settings: %w", err)
+	}
+	snapshotServer := snapshot.NewServer(config.DockerClient, snapshotSettings,
+		func() string { return m.state.ID }, func() string { return m.state.Name })
+
 	machineAPIServer := grpc.NewServer(grpc.StreamInterceptor(streamCanceller.Interceptor))
 	pb.RegisterMachineServer(machineAPIServer, m)
 	pb.RegisterClusterServer(machineAPIServer, c)
@@ -366,6 +374,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterJoinServer(machineAPIServer, newJoinKeysServer(joinDataDir))
 	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
 	pb.RegisterMetricsServer(machineAPIServer, m.stats)
+	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
