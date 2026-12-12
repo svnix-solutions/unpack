@@ -4,7 +4,7 @@
 # Creates fresh VMs unpack-edge, unpack-node1 and unpack-node2 (deleting any old ones with those names), then:
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
-# and checks the registry lockdown, join keys and shutdown.
+# snapshots a volume to S3 (RustFS) and restores it, and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -145,6 +145,50 @@ sh_ "$probe" "cd /tmp/unpack && sudo PYTHONPATH=/tmp/pydeps timeout 300 python3 
   /run/unpack/api/uncloud.sock 3 hello" >"$S/metrics-api.log" 2>&1
 check "metrics API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/metrics-api.log")" = 5
 check "each machine keeps its own metrics database" sh_ $EDGE_VM 'sudo test -s /var/lib/unpack/metrics.db'
+
+echo "== 6d. Volume snapshots"
+# RustFS on unpack-node1 stands in for S3. A service on node-1 writes to the volume; smoke-1 drives the CLI.
+sh_ "$NODE1_VM" 'sudo docker rm -f e2e-s3 >/dev/null 2>&1
+  sudo docker run -d --name e2e-s3 -p 9000:9000 -e RUSTFS_ACCESS_KEY=e2e -e RUSTFS_SECRET_KEY=e2e-secret-key \
+    rustfs/rustfs:latest >/dev/null && sleep 5 &&
+  sudo docker run --rm --network host -e AWS_ACCESS_KEY_ID=e2e -e AWS_SECRET_ACCESS_KEY=e2e-secret-key \
+    -e AWS_DEFAULT_REGION=us-east-1 amazon/aws-cli --endpoint-url http://127.0.0.1:9000 s3 mb s3://snapshots' \
+  >"$S/s3.log" 2>&1
+sh_ $EDGE_VM "sudo apt-get install -y -qq age zstd >/dev/null 2>&1; rm -f /tmp/snapkey.txt
+  unpack snapshot key generate -o /tmp/snapkey.txt && S3_SECRET_ACCESS_KEY=e2e-secret-key unpack snapshot target add s3 \
+    --endpoint $NODE1:9000 --bucket snapshots --prefix e2e --access-key-id e2e --insecure &&
+  unpack volume create snapvol -m node-1 &&
+  unpack run -n snapper -v snapvol:/data busybox:1.37 -- sh -c \
+    'seq 1 100000 >/data/numbers; mkdir -p /data/sub; echo hi >/data/sub/hi; chown -R 1234:1234 /data/sub; exec sleep 86400'
+  sleep 3" >"$S/snapshot-setup.log" 2>&1
+# quiet runs a command with its output in the snapshot log, so only the check's result is printed.
+quiet() { "$@" >>"$S/snapshot.log" 2>&1; }
+on_node1() { sh_ "$NODE1_VM" "sudo docker exec \$(sudo docker ps -qf name=snapper) sh -c '$1'"; }
+snap_key() { sh_ $EDGE_VM 'unpack snapshot ls --target s3 snapvol 2>/dev/null' | awk '/snapvol/ {print $NF; exit}'; }
+started() { sh_ "$NODE1_VM" 'sudo docker inspect -f "{{.State.StartedAt}}" $(sudo docker ps -qf name=snapper)'; }
+before=$(started)
+check "snapshot to S3 in stop mode" quiet sh_ $EDGE_VM 'unpack snapshot create snapvol --target s3 --mode stop'
+check "stop mode restarted the service's container" test "$(started)" != "$before"
+key=$(snap_key)
+check "the snapshot is listed on the target ($key)" test -n "$key"
+check "restore into a new volume on another machine" quiet sh_ $EDGE_VM "unpack snapshot restore snapcopy -m smoke-1 \
+  --target s3 --key $key --identity /tmp/snapkey.txt"
+check "the copy has the files, owners and modes" sh_ $EDGE_VM 'd=$(sudo docker volume inspect snapcopy -f "{{.Mountpoint}}")
+  test "$(sudo tail -1 $d/numbers)" = 100000 && test "$(sudo stat -c %u:%g $d/sub/hi)" = 1234:1234'
+on_node1 'echo changed >/data/numbers'
+check "restore over the original" quiet sh_ $EDGE_VM "unpack snapshot restore snapvol --replace --target s3 --key $key \
+  --identity /tmp/snapkey.txt"
+check "the original is back, and its container runs" test "$(on_node1 'tail -1 /data/numbers')" = 100000
+check "a wrong key fails and creates nothing" sh_ $EDGE_VM "age-keygen -o /tmp/otherkey.txt 2>/dev/null
+  ! unpack snapshot restore snapbad -m smoke-1 --target s3 --key $key --identity /tmp/otherkey.txt 2>/dev/null &&
+  ! sudo docker volume inspect snapbad >/dev/null 2>&1"
+check "download, then restore by hand with age, zstd and tar" sh_ $EDGE_VM 'rm -f /tmp/snap.age; sudo rm -rf /tmp/byhand
+  unpack snapshot create snapvol --mode live -o /tmp/snap.age 2>/dev/null && mkdir /tmp/byhand &&
+  age -d -i /tmp/snapkey.txt /tmp/snap.age | zstd -dq | sudo tar -x -C /tmp/byhand &&
+  test "$(tail -1 /tmp/byhand/numbers)" = 100000'
+check "upload a file to restore" quiet sh_ $EDGE_VM 'unpack snapshot restore snapup -m node-1 -i /tmp/snap.age \
+  --identity /tmp/snapkey.txt'
+check "no temporary volumes are left" sh_ "$NODE1_VM" '! sudo docker volume ls -q | grep -q -- -restore-'
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

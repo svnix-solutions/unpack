@@ -29,11 +29,12 @@ type Client struct {
 	Caddy *CaddyClient
 	// Docker is a namespaced client for the Docker service to distinguish Unpack-specific service container operations
 	// from generic Docker operations.
-	Docker  *docker.Client
-	join    pb.JoinClient
-	build   pb.BuildClient
-	metrics pb.MetricsClient
-	leases  distlockgrpc.LeaseClient
+	Docker    *docker.Client
+	join      pb.JoinClient
+	build     pb.BuildClient
+	metrics   pb.MetricsClient
+	snapshots pb.SnapshotsClient
+	leases    distlockgrpc.LeaseClient
 }
 
 var _ api.Client = (*Client)(nil)
@@ -64,6 +65,7 @@ func New(ctx context.Context, connector Connector) (*Client, error) {
 	c.join = pb.NewJoinClient(c.conn)
 	c.build = pb.NewBuildClient(c.conn)
 	c.metrics = pb.NewMetricsClient(c.conn)
+	c.snapshots = pb.NewSnapshotsClient(c.conn)
 	c.Caddy = &CaddyClient{
 		Storage: pb.NewCaddyStorageClient(c.conn),
 		grpc:    pb.NewCaddyClient(c.conn),

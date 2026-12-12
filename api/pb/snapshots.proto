@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Snapshots copies local Docker volumes to files and back. The machine that holds a volume takes its snapshots: a tar
+// of the volume, compressed with zstd and encrypted with age to the cluster's public key, streamed in one pass. It goes
+// to a target (S3-compatible storage) or back to the caller. Machines only ever hold the public key; a restore brings
+// the private key with it.
+//
+// Snapshot and Restore go to the machine that holds (or will hold) the volume. The other calls work on any machine.
+service Snapshots {
+  // Snapshot takes a snapshot of a volume on this machine. It streams progress, and the snapshot's bytes when it
+  // isn't sent to a target. The last event is the result.
+  rpc Snapshot(SnapshotRequest) returns (stream SnapshotEvent);
+  // Restore unpacks a snapshot into a new volume, or over an existing one. The first message is the start; when the
+  // snapshot comes from the caller, data messages follow it.
+  rpc Restore(stream RestoreRequest) returns (stream RestoreEvent);
+  // ListSnapshots lists the snapshots on a target, from their manifests.
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  // DeleteSnapshot deletes a snapshot and its manifest from a target.
+  rpc DeleteSnapshot(DeleteSnapshotRequest) returns (google.protobuf.Empty);
+
+  // GetSettings returns the cluster's snapshot settings, without the targets' secrets.
+  rpc GetSettings(google.protobuf.Empty) returns (SnapshotSettings);
+  // SetPublicKey sets the age public key that every machine encrypts snapshots to.
+  rpc SetPublicKey(SetSnapshotPublicKeyRequest) returns (google.protobuf.Empty);
+  // PutTarget adds or replaces a target. An empty secret keeps the stored one.
+  rpc PutTarget(SnapshotTarget) returns (google.protobuf.Empty);
+  // DeleteTarget removes a target. Snapshots already on it stay there.
+  rpc DeleteTarget(DeleteSnapshotTargetRequest) returns (google.protobuf.Empty);
+}
+
+// SnapshotConsistency is how a snapshot keeps the volume's contents consistent while it's copied.
+enum SnapshotConsistency {
+  SNAPSHOT_CONSISTENCY_UNSPECIFIED = 0;
+  // Stop the running containers on this machine that mount the volume, copy it, then start them again, even if the
+  // copy failed.
+  STOP = 1;
+  // Copy while the containers run.
+  LIVE = 2;
+}
+
+// SnapshotHook runs a command in a container before or after a snapshot, such as a database dump.
+message SnapshotHook {
+  // Container name or ID, on the volume's machine.
+  string container = 1;
+  repeated string command = 2;
+  // How long the command may run. 5 minutes when not set.
+  google.protobuf.Duration timeout = 3;
+}
+
+message SnapshotRequest {
+  // Name of a local Docker volume on this machine.
+  string volume = 1;
+  // Target to upload to. Empty streams the snapshot back in data events.
+  string target = 2;
+  SnapshotConsistency consistency = 3;
+  // Runs before the copy, and before containers are stopped. A failure aborts the snapshot.
+  SnapshotHook before = 4;
+  // Runs after the copy, and after containers are started again. A failure is reported but keeps the snapshot.
+  SnapshotHook after = 5;
+}
+
+message SnapshotEvent {
+  oneof event {
+    SnapshotProgress progress = 1;
+    // A line for the snapshot's log: what it did, and the hooks' output.
+    string log = 2;
+    // The snapshot's bytes, when it's streamed back.
+    bytes data = 3;
+    // The last event.
+    SnapshotManifest result = 4;
+  }
+}
+
+message SnapshotProgress {
+  // Bytes of the volume read so far.
+  uint64 read_bytes = 1;
+  // Bytes of the snapshot file written so far.
+  uint64 written_bytes = 2;
+}
+
+// SnapshotManifest describes a snapshot. It's stored as JSON beside the snapshot on a target.
+message SnapshotManifest {
+  // Object key on the target. Empty when the snapshot was streamed back.
+  string key = 1;
+  string volume = 2;
+  string machine_id = 3;
+  string machine_name = 4;
+  // Services whose containers mounted the volume.
+  repeated string services = 5;
+  google.protobuf.Timestamp created = 6;
+  // Size of the snapshot file.
+  uint64 size = 7;
+  // SHA-256 of the snapshot file, hex.
+  string sha256 = 8;
+  // Bytes of file contents in the volume.
+  uint64 volume_bytes = 9;
+  SnapshotConsistency consistency = 10;
+  // The age public key it's encrypted to.
+  string recipient = 11;
+  string unpack_version = 12;
+  // Snapshot file format, 1.
+  uint32 format = 13;
+  // Set when the after hook failed. The snapshot is still good.
+  string after_hook_error = 14;
+}
+
+message RestoreRequest {
+  oneof request {
+    RestoreStart start = 1;
+    // The snapshot's bytes, after the start, when start.stream is set.
+    bytes data = 2;
+  }
+}
+
+message RestoreStart {
+  oneof source {
+    // A snapshot on a target.
+    SnapshotRef object = 1;
+    // The snapshot comes in data messages.
+    bool stream = 2;
+  }
+  // age secret key (AGE-SECRET-KEY-1...) that decrypts the snapshot. Used in memory only.
+  string identity = 3;
+  // Volume to restore into.
+  string volume = 4;
+  // Replace the contents of an existing volume. Otherwise the volume must not exist, and is created.
+  bool replace = 5;
+  // SHA-256 the snapshot must have, hex. Optional for a stream; read from the manifest for an object.
+  string sha256 = 6;
+}
+
+message SnapshotRef {
+  string target = 1;
+  string key = 2;
+}
+
+message RestoreEvent {
+  oneof event {
+    RestoreProgress progress = 1;
+    string log = 2;
+    // The last event.
+    RestoreResult result = 3;
+  }
+}
+
+message RestoreProgress {
+  // Bytes of the snapshot file read so far.
+  uint64 read_bytes = 1;
+  // Bytes written to the volume so far.
+  uint64 written_bytes = 2;
+}
+
+message RestoreResult {
+  string volume = 1;
+  bool created = 2;
+  uint64 volume_bytes = 3;
+  // Containers stopped for a replace and started again.
+  repeated string restarted_containers = 4;
+}
+
+message ListSnapshotsRequest {
+  string target = 1;
+  // Only this machine's snapshots, by name. Optional.
+  string machine = 2;
+  // Only this volume's snapshots. Optional.
+  string volume = 3;
+}
+
+message ListSnapshotsResponse {
+  repeated SnapshotManifest snapshots = 1;
+}
+
+message DeleteSnapshotRequest {
+  SnapshotRef snapshot = 1;
+}
+
+message SnapshotSettings {
+  // age public key (age1...), or empty when none is set.
+  string public_key = 1;
+  repeated SnapshotTarget targets = 2;
+}
+
+message SetSnapshotPublicKeyRequest {
+  string public_key = 1;
+}
+
+message SnapshotTarget {
+  // Letters, digits, '-' and '_'.
+  string name = 1;
+  oneof kind {
+    S3Target s3 = 2;
+  }
+}
+
+// S3Target is an S3-compatible bucket: AWS, R2, B2, MinIO and others.
+message S3Target {
+  // Host and optional port, such as s3.eu-west-1.amazonaws.com or minio.internal:9000.
+  string endpoint = 1;
+  string region = 2;
+  string bucket = 3;
+  // Key prefix for every object, such as unpack/prod. Optional.
+  string prefix = 4;
+  string access_key_id = 5;
+  // Write-only: GetSettings leaves it out and sets has_secret.
+  string secret_access_key = 6;
+  bool has_secret = 7;
+  // Plain HTTP, for a local MinIO.
+  bool insecure = 8;
+}
+
+message DeleteSnapshotTargetRequest {
+  string name = 1;
+}
