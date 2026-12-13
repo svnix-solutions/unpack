@@ -180,7 +180,11 @@ func validateRestartLoop(r *pb.RestartLoopRule) error {
 	return nil
 }
 
-var channelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
+var (
+	channelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
+	botToken    = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
+	chatID      = regexp.MustCompile(`^(-?[0-9]+|@[A-Za-z][A-Za-z0-9_]{3,})$`)
+)
 
 func validateChannel(c *pb.AlertChannel) error {
 	if !channelName.MatchString(c.Name) {
@@ -191,6 +195,21 @@ func validateChannel(c *pb.AlertChannel) error {
 		return validateURL("webhook URL", cfg.Webhook.GetUrl())
 	case *pb.AlertChannel_Slack:
 		return validateURL("Slack webhook URL", cfg.Slack.GetUrl())
+	case *pb.AlertChannel_Discord:
+		return validateURL("Discord webhook URL", cfg.Discord.GetUrl())
+	case *pb.AlertChannel_Teams:
+		return validateURL("Teams workflow URL", cfg.Teams.GetUrl())
+	case *pb.AlertChannel_Telegram:
+		t := cfg.Telegram
+		switch {
+		case !botToken.MatchString(t.BotToken):
+			return errors.New("the Telegram bot token is the one @BotFather gave, like 123456:ABC-DEF")
+		case !chatID.MatchString(t.ChatId):
+			return errors.New("the Telegram chat is a numeric ID, such as -1001234567890, or @channelname")
+		case t.ApiUrl != "":
+			return validateURL("Telegram Bot API URL", t.ApiUrl)
+		}
+		return nil
 	case *pb.AlertChannel_Email:
 		e := cfg.Email
 		switch {
@@ -213,7 +232,7 @@ func validateChannel(c *pb.AlertChannel) error {
 		}
 		return nil
 	default:
-		return errors.New("a channel needs webhook, Slack or email settings")
+		return errors.New("a channel needs webhook, Slack, email, Discord, Teams or Telegram settings")
 	}
 }
 

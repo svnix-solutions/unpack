@@ -135,6 +135,27 @@ message SlackChannel {
   string url = 1;
 }
 
+// DiscordChannel posts an embed to a Discord channel's webhook.
+message DiscordChannel {
+  string url = 1;
+}
+
+// TeamsChannel posts an Adaptive Card to a Microsoft Teams workflow webhook (Workflows' "When a Teams webhook request
+// is received"). The URL carries its signature, so it's a secret.
+message TeamsChannel {
+  string url = 1;
+}
+
+// TelegramChannel sends a message with a Telegram bot.
+message TelegramChannel {
+  // The bot's token from @BotFather, as 123456:ABC-DEF...
+  string bot_token = 1;
+  // The chat to send to: a numeric ID, negative for groups, or @channelname for a public channel.
+  string chat_id = 2;
+  // The Bot API server. https://api.telegram.org when not set; set it for a self-hosted Bot API server.
+  string api_url = 3;
+}
+
 // EmailChannel sends plain-text email through an SMTP server.
 message EmailChannel {
   enum Security {
@@ -166,6 +187,9 @@ message AlertChannel {
     WebhookChannel webhook = 3;
     SlackChannel slack = 4;
     EmailChannel email = 5;
+    DiscordChannel discord = 6;
+    TeamsChannel teams = 7;
+    TelegramChannel telegram = 8;
   }
 }
 

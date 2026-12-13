@@ -121,7 +121,7 @@ func (x EmailChannel_Security) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EmailChannel_Security.Descriptor instead.
 func (EmailChannel_Security) EnumDescriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{10, 0}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type AlertNotification_Kind int32
@@ -175,7 +175,7 @@ func (x AlertNotification_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AlertNotification_Kind.Descriptor instead.
 func (AlertNotification_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{14, 0}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type AlertNotification_Status int32
@@ -225,7 +225,7 @@ func (x AlertNotification_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AlertNotification_Status.Descriptor instead.
 func (AlertNotification_Status) EnumDescriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{14, 1}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{17, 1}
 }
 
 type Alert_State int32
@@ -278,7 +278,7 @@ func (x Alert_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Alert_State.Descriptor instead.
 func (Alert_State) EnumDescriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{15, 0}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{18, 0}
 }
 
 // AlertRule is a rule that fires when its condition holds for a while.
@@ -955,6 +955,161 @@ func (x *SlackChannel) GetUrl() string {
 	return ""
 }
 
+// DiscordChannel posts an embed to a Discord channel's webhook.
+type DiscordChannel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscordChannel) Reset() {
+	*x = DiscordChannel{}
+	mi := &file_api_pb_alerts_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscordChannel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscordChannel) ProtoMessage() {}
+
+func (x *DiscordChannel) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_alerts_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscordChannel.ProtoReflect.Descriptor instead.
+func (*DiscordChannel) Descriptor() ([]byte, []int) {
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DiscordChannel) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// TeamsChannel posts an Adaptive Card to a Microsoft Teams workflow webhook (Workflows' "When a Teams webhook request
+// is received"). The URL carries its signature, so it's a secret.
+type TeamsChannel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TeamsChannel) Reset() {
+	*x = TeamsChannel{}
+	mi := &file_api_pb_alerts_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TeamsChannel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TeamsChannel) ProtoMessage() {}
+
+func (x *TeamsChannel) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_alerts_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TeamsChannel.ProtoReflect.Descriptor instead.
+func (*TeamsChannel) Descriptor() ([]byte, []int) {
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TeamsChannel) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// TelegramChannel sends a message with a Telegram bot.
+type TelegramChannel struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The bot's token from @BotFather, as 123456:ABC-DEF...
+	BotToken string `protobuf:"bytes,1,opt,name=bot_token,json=botToken,proto3" json:"bot_token,omitempty"`
+	// The chat to send to: a numeric ID, negative for groups, or @channelname for a public channel.
+	ChatId string `protobuf:"bytes,2,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	// The Bot API server. https://api.telegram.org when not set; set it for a self-hosted Bot API server.
+	ApiUrl        string `protobuf:"bytes,3,opt,name=api_url,json=apiUrl,proto3" json:"api_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelegramChannel) Reset() {
+	*x = TelegramChannel{}
+	mi := &file_api_pb_alerts_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelegramChannel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelegramChannel) ProtoMessage() {}
+
+func (x *TelegramChannel) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_alerts_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelegramChannel.ProtoReflect.Descriptor instead.
+func (*TelegramChannel) Descriptor() ([]byte, []int) {
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *TelegramChannel) GetBotToken() string {
+	if x != nil {
+		return x.BotToken
+	}
+	return ""
+}
+
+func (x *TelegramChannel) GetChatId() string {
+	if x != nil {
+		return x.ChatId
+	}
+	return ""
+}
+
+func (x *TelegramChannel) GetApiUrl() string {
+	if x != nil {
+		return x.ApiUrl
+	}
+	return ""
+}
+
 // EmailChannel sends plain-text email through an SMTP server.
 type EmailChannel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -973,7 +1128,7 @@ type EmailChannel struct {
 
 func (x *EmailChannel) Reset() {
 	*x = EmailChannel{}
-	mi := &file_api_pb_alerts_proto_msgTypes[10]
+	mi := &file_api_pb_alerts_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -985,7 +1140,7 @@ func (x *EmailChannel) String() string {
 func (*EmailChannel) ProtoMessage() {}
 
 func (x *EmailChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[10]
+	mi := &file_api_pb_alerts_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -998,7 +1153,7 @@ func (x *EmailChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmailChannel.ProtoReflect.Descriptor instead.
 func (*EmailChannel) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{10}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *EmailChannel) GetHost() string {
@@ -1062,6 +1217,9 @@ type AlertChannel struct {
 	//	*AlertChannel_Webhook
 	//	*AlertChannel_Slack
 	//	*AlertChannel_Email
+	//	*AlertChannel_Discord
+	//	*AlertChannel_Teams
+	//	*AlertChannel_Telegram
 	Config        isAlertChannel_Config `protobuf_oneof:"config"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1069,7 +1227,7 @@ type AlertChannel struct {
 
 func (x *AlertChannel) Reset() {
 	*x = AlertChannel{}
-	mi := &file_api_pb_alerts_proto_msgTypes[11]
+	mi := &file_api_pb_alerts_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1081,7 +1239,7 @@ func (x *AlertChannel) String() string {
 func (*AlertChannel) ProtoMessage() {}
 
 func (x *AlertChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[11]
+	mi := &file_api_pb_alerts_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1094,7 +1252,7 @@ func (x *AlertChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertChannel.ProtoReflect.Descriptor instead.
 func (*AlertChannel) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{11}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AlertChannel) GetName() string {
@@ -1145,6 +1303,33 @@ func (x *AlertChannel) GetEmail() *EmailChannel {
 	return nil
 }
 
+func (x *AlertChannel) GetDiscord() *DiscordChannel {
+	if x != nil {
+		if x, ok := x.Config.(*AlertChannel_Discord); ok {
+			return x.Discord
+		}
+	}
+	return nil
+}
+
+func (x *AlertChannel) GetTeams() *TeamsChannel {
+	if x != nil {
+		if x, ok := x.Config.(*AlertChannel_Teams); ok {
+			return x.Teams
+		}
+	}
+	return nil
+}
+
+func (x *AlertChannel) GetTelegram() *TelegramChannel {
+	if x != nil {
+		if x, ok := x.Config.(*AlertChannel_Telegram); ok {
+			return x.Telegram
+		}
+	}
+	return nil
+}
+
 type isAlertChannel_Config interface {
 	isAlertChannel_Config()
 }
@@ -1161,11 +1346,29 @@ type AlertChannel_Email struct {
 	Email *EmailChannel `protobuf:"bytes,5,opt,name=email,proto3,oneof"`
 }
 
+type AlertChannel_Discord struct {
+	Discord *DiscordChannel `protobuf:"bytes,6,opt,name=discord,proto3,oneof"`
+}
+
+type AlertChannel_Teams struct {
+	Teams *TeamsChannel `protobuf:"bytes,7,opt,name=teams,proto3,oneof"`
+}
+
+type AlertChannel_Telegram struct {
+	Telegram *TelegramChannel `protobuf:"bytes,8,opt,name=telegram,proto3,oneof"`
+}
+
 func (*AlertChannel_Webhook) isAlertChannel_Config() {}
 
 func (*AlertChannel_Slack) isAlertChannel_Config() {}
 
 func (*AlertChannel_Email) isAlertChannel_Config() {}
+
+func (*AlertChannel_Discord) isAlertChannel_Config() {}
+
+func (*AlertChannel_Teams) isAlertChannel_Config() {}
+
+func (*AlertChannel_Telegram) isAlertChannel_Config() {}
 
 type ListAlertChannelsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1176,7 +1379,7 @@ type ListAlertChannelsResponse struct {
 
 func (x *ListAlertChannelsResponse) Reset() {
 	*x = ListAlertChannelsResponse{}
-	mi := &file_api_pb_alerts_proto_msgTypes[12]
+	mi := &file_api_pb_alerts_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1188,7 +1391,7 @@ func (x *ListAlertChannelsResponse) String() string {
 func (*ListAlertChannelsResponse) ProtoMessage() {}
 
 func (x *ListAlertChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[12]
+	mi := &file_api_pb_alerts_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1201,7 +1404,7 @@ func (x *ListAlertChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAlertChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListAlertChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{12}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListAlertChannelsResponse) GetChannels() []*AlertChannel {
@@ -1220,7 +1423,7 @@ type RemoveAlertChannelRequest struct {
 
 func (x *RemoveAlertChannelRequest) Reset() {
 	*x = RemoveAlertChannelRequest{}
-	mi := &file_api_pb_alerts_proto_msgTypes[13]
+	mi := &file_api_pb_alerts_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1232,7 +1435,7 @@ func (x *RemoveAlertChannelRequest) String() string {
 func (*RemoveAlertChannelRequest) ProtoMessage() {}
 
 func (x *RemoveAlertChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[13]
+	mi := &file_api_pb_alerts_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1245,7 +1448,7 @@ func (x *RemoveAlertChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveAlertChannelRequest.ProtoReflect.Descriptor instead.
 func (*RemoveAlertChannelRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{13}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RemoveAlertChannelRequest) GetName() string {
@@ -1275,7 +1478,7 @@ type AlertNotification struct {
 
 func (x *AlertNotification) Reset() {
 	*x = AlertNotification{}
-	mi := &file_api_pb_alerts_proto_msgTypes[14]
+	mi := &file_api_pb_alerts_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1287,7 +1490,7 @@ func (x *AlertNotification) String() string {
 func (*AlertNotification) ProtoMessage() {}
 
 func (x *AlertNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[14]
+	mi := &file_api_pb_alerts_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1300,7 +1503,7 @@ func (x *AlertNotification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertNotification.ProtoReflect.Descriptor instead.
 func (*AlertNotification) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{14}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AlertNotification) GetChannel() string {
@@ -1386,7 +1589,7 @@ type Alert struct {
 
 func (x *Alert) Reset() {
 	*x = Alert{}
-	mi := &file_api_pb_alerts_proto_msgTypes[15]
+	mi := &file_api_pb_alerts_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1398,7 +1601,7 @@ func (x *Alert) String() string {
 func (*Alert) ProtoMessage() {}
 
 func (x *Alert) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[15]
+	mi := &file_api_pb_alerts_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1411,7 +1614,7 @@ func (x *Alert) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Alert.ProtoReflect.Descriptor instead.
 func (*Alert) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{15}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Alert) GetId() string {
@@ -1523,7 +1726,7 @@ type ListAlertsRequest struct {
 
 func (x *ListAlertsRequest) Reset() {
 	*x = ListAlertsRequest{}
-	mi := &file_api_pb_alerts_proto_msgTypes[16]
+	mi := &file_api_pb_alerts_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1535,7 +1738,7 @@ func (x *ListAlertsRequest) String() string {
 func (*ListAlertsRequest) ProtoMessage() {}
 
 func (x *ListAlertsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[16]
+	mi := &file_api_pb_alerts_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1548,7 +1751,7 @@ func (x *ListAlertsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAlertsRequest.ProtoReflect.Descriptor instead.
 func (*ListAlertsRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{16}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListAlertsRequest) GetFiringOnly() bool {
@@ -1574,7 +1777,7 @@ type ListAlertsResponse struct {
 
 func (x *ListAlertsResponse) Reset() {
 	*x = ListAlertsResponse{}
-	mi := &file_api_pb_alerts_proto_msgTypes[17]
+	mi := &file_api_pb_alerts_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1789,7 @@ func (x *ListAlertsResponse) String() string {
 func (*ListAlertsResponse) ProtoMessage() {}
 
 func (x *ListAlertsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[17]
+	mi := &file_api_pb_alerts_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1802,7 @@ func (x *ListAlertsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAlertsResponse.ProtoReflect.Descriptor instead.
 func (*ListAlertsResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{17}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListAlertsResponse) GetAlerts() []*Alert {
@@ -1623,7 +1826,7 @@ type RaiseAlertRequest struct {
 
 func (x *RaiseAlertRequest) Reset() {
 	*x = RaiseAlertRequest{}
-	mi := &file_api_pb_alerts_proto_msgTypes[18]
+	mi := &file_api_pb_alerts_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1635,7 +1838,7 @@ func (x *RaiseAlertRequest) String() string {
 func (*RaiseAlertRequest) ProtoMessage() {}
 
 func (x *RaiseAlertRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_alerts_proto_msgTypes[18]
+	mi := &file_api_pb_alerts_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1648,7 +1851,7 @@ func (x *RaiseAlertRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RaiseAlertRequest.ProtoReflect.Descriptor instead.
 func (*RaiseAlertRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_alerts_proto_rawDescGZIP(), []int{18}
+	return file_api_pb_alerts_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RaiseAlertRequest) GetRule() string {
@@ -1734,7 +1937,15 @@ const file_api_pb_alerts_proto_rawDesc = "" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\tR\x06secret\" \n" +
 	"\fSlackChannel\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"\x8a\x02\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\"\n" +
+	"\x0eDiscordChannel\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\" \n" +
+	"\fTeamsChannel\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"`\n" +
+	"\x0fTelegramChannel\x12\x1b\n" +
+	"\tbot_token\x18\x01 \x01(\tR\bbotToken\x12\x17\n" +
+	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12\x17\n" +
+	"\aapi_url\x18\x03 \x01(\tR\x06apiUrl\"\x8a\x02\n" +
 	"\fEmailChannel\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x126\n" +
@@ -1746,13 +1957,16 @@ const file_api_pb_alerts_proto_rawDesc = "" +
 	"\bSecurity\x12\x12\n" +
 	"\x0eEMAIL_STARTTLS\x10\x00\x12\r\n" +
 	"\tEMAIL_TLS\x10\x01\x12\x0f\n" +
-	"\vEMAIL_PLAIN\x10\x02\"\xea\x01\n" +
+	"\vEMAIL_PLAIN\x10\x02\"\xfa\x02\n" +
 	"\fAlertChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x125\n" +
 	"\fmin_severity\x18\x02 \x01(\x0e2\x12.api.AlertSeverityR\vminSeverity\x12/\n" +
 	"\awebhook\x18\x03 \x01(\v2\x13.api.WebhookChannelH\x00R\awebhook\x12)\n" +
 	"\x05slack\x18\x04 \x01(\v2\x11.api.SlackChannelH\x00R\x05slack\x12)\n" +
-	"\x05email\x18\x05 \x01(\v2\x11.api.EmailChannelH\x00R\x05emailB\b\n" +
+	"\x05email\x18\x05 \x01(\v2\x11.api.EmailChannelH\x00R\x05email\x12/\n" +
+	"\adiscord\x18\x06 \x01(\v2\x13.api.DiscordChannelH\x00R\adiscord\x12)\n" +
+	"\x05teams\x18\a \x01(\v2\x11.api.TeamsChannelH\x00R\x05teams\x122\n" +
+	"\btelegram\x18\b \x01(\v2\x14.api.TelegramChannelH\x00R\btelegramB\b\n" +
 	"\x06config\"J\n" +
 	"\x19ListAlertChannelsResponse\x12-\n" +
 	"\bchannels\x18\x01 \x03(\v2\x11.api.AlertChannelR\bchannels\"/\n" +
@@ -1846,7 +2060,7 @@ func file_api_pb_alerts_proto_rawDescGZIP() []byte {
 }
 
 var file_api_pb_alerts_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_api_pb_alerts_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_api_pb_alerts_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_api_pb_alerts_proto_goTypes = []any{
 	(AlertSeverity)(0),                // 0: api.AlertSeverity
 	(EmailChannel_Security)(0),        // 1: api.EmailChannel.Security
@@ -1863,17 +2077,20 @@ var file_api_pb_alerts_proto_goTypes = []any{
 	(*AlertOverrides)(nil),            // 12: api.AlertOverrides
 	(*WebhookChannel)(nil),            // 13: api.WebhookChannel
 	(*SlackChannel)(nil),              // 14: api.SlackChannel
-	(*EmailChannel)(nil),              // 15: api.EmailChannel
-	(*AlertChannel)(nil),              // 16: api.AlertChannel
-	(*ListAlertChannelsResponse)(nil), // 17: api.ListAlertChannelsResponse
-	(*RemoveAlertChannelRequest)(nil), // 18: api.RemoveAlertChannelRequest
-	(*AlertNotification)(nil),         // 19: api.AlertNotification
-	(*Alert)(nil),                     // 20: api.Alert
-	(*ListAlertsRequest)(nil),         // 21: api.ListAlertsRequest
-	(*ListAlertsResponse)(nil),        // 22: api.ListAlertsResponse
-	(*RaiseAlertRequest)(nil),         // 23: api.RaiseAlertRequest
-	(*timestamppb.Timestamp)(nil),     // 24: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),             // 25: google.protobuf.Empty
+	(*DiscordChannel)(nil),            // 15: api.DiscordChannel
+	(*TeamsChannel)(nil),              // 16: api.TeamsChannel
+	(*TelegramChannel)(nil),           // 17: api.TelegramChannel
+	(*EmailChannel)(nil),              // 18: api.EmailChannel
+	(*AlertChannel)(nil),              // 19: api.AlertChannel
+	(*ListAlertChannelsResponse)(nil), // 20: api.ListAlertChannelsResponse
+	(*RemoveAlertChannelRequest)(nil), // 21: api.RemoveAlertChannelRequest
+	(*AlertNotification)(nil),         // 22: api.AlertNotification
+	(*Alert)(nil),                     // 23: api.Alert
+	(*ListAlertsRequest)(nil),         // 24: api.ListAlertsRequest
+	(*ListAlertsResponse)(nil),        // 25: api.ListAlertsResponse
+	(*RaiseAlertRequest)(nil),         // 26: api.RaiseAlertRequest
+	(*timestamppb.Timestamp)(nil),     // 27: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),             // 28: google.protobuf.Empty
 }
 var file_api_pb_alerts_proto_depIdxs = []int32{
 	5,  // 0: api.AlertSettings.machine_down:type_name -> api.AlertRule
@@ -1898,46 +2115,49 @@ var file_api_pb_alerts_proto_depIdxs = []int32{
 	0,  // 19: api.AlertChannel.min_severity:type_name -> api.AlertSeverity
 	13, // 20: api.AlertChannel.webhook:type_name -> api.WebhookChannel
 	14, // 21: api.AlertChannel.slack:type_name -> api.SlackChannel
-	15, // 22: api.AlertChannel.email:type_name -> api.EmailChannel
-	16, // 23: api.ListAlertChannelsResponse.channels:type_name -> api.AlertChannel
-	2,  // 24: api.AlertNotification.kind:type_name -> api.AlertNotification.Kind
-	3,  // 25: api.AlertNotification.status:type_name -> api.AlertNotification.Status
-	24, // 26: api.AlertNotification.at:type_name -> google.protobuf.Timestamp
-	24, // 27: api.AlertNotification.created:type_name -> google.protobuf.Timestamp
-	24, // 28: api.AlertNotification.next_attempt:type_name -> google.protobuf.Timestamp
-	0,  // 29: api.Alert.severity:type_name -> api.AlertSeverity
-	4,  // 30: api.Alert.state:type_name -> api.Alert.State
-	24, // 31: api.Alert.started:type_name -> google.protobuf.Timestamp
-	24, // 32: api.Alert.resolved:type_name -> google.protobuf.Timestamp
-	19, // 33: api.Alert.notifications:type_name -> api.AlertNotification
-	20, // 34: api.ListAlertsResponse.alerts:type_name -> api.Alert
-	25, // 35: api.Alerts.GetSettings:input_type -> google.protobuf.Empty
-	9,  // 36: api.Alerts.SetSettings:input_type -> api.AlertSettings
-	25, // 37: api.Alerts.ListOverrides:input_type -> google.protobuf.Empty
-	10, // 38: api.Alerts.SetMachineOverride:input_type -> api.MachineAlertOverride
-	11, // 39: api.Alerts.SetServiceOverride:input_type -> api.ServiceAlertOverride
-	25, // 40: api.Alerts.ListChannels:input_type -> google.protobuf.Empty
-	16, // 41: api.Alerts.PutChannel:input_type -> api.AlertChannel
-	18, // 42: api.Alerts.RemoveChannel:input_type -> api.RemoveAlertChannelRequest
-	16, // 43: api.Alerts.TestChannel:input_type -> api.AlertChannel
-	21, // 44: api.Alerts.ListAlerts:input_type -> api.ListAlertsRequest
-	23, // 45: api.Alerts.RaiseAlert:input_type -> api.RaiseAlertRequest
-	9,  // 46: api.Alerts.GetSettings:output_type -> api.AlertSettings
-	9,  // 47: api.Alerts.SetSettings:output_type -> api.AlertSettings
-	12, // 48: api.Alerts.ListOverrides:output_type -> api.AlertOverrides
-	10, // 49: api.Alerts.SetMachineOverride:output_type -> api.MachineAlertOverride
-	11, // 50: api.Alerts.SetServiceOverride:output_type -> api.ServiceAlertOverride
-	17, // 51: api.Alerts.ListChannels:output_type -> api.ListAlertChannelsResponse
-	16, // 52: api.Alerts.PutChannel:output_type -> api.AlertChannel
-	25, // 53: api.Alerts.RemoveChannel:output_type -> google.protobuf.Empty
-	25, // 54: api.Alerts.TestChannel:output_type -> google.protobuf.Empty
-	22, // 55: api.Alerts.ListAlerts:output_type -> api.ListAlertsResponse
-	20, // 56: api.Alerts.RaiseAlert:output_type -> api.Alert
-	46, // [46:57] is the sub-list for method output_type
-	35, // [35:46] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	18, // 22: api.AlertChannel.email:type_name -> api.EmailChannel
+	15, // 23: api.AlertChannel.discord:type_name -> api.DiscordChannel
+	16, // 24: api.AlertChannel.teams:type_name -> api.TeamsChannel
+	17, // 25: api.AlertChannel.telegram:type_name -> api.TelegramChannel
+	19, // 26: api.ListAlertChannelsResponse.channels:type_name -> api.AlertChannel
+	2,  // 27: api.AlertNotification.kind:type_name -> api.AlertNotification.Kind
+	3,  // 28: api.AlertNotification.status:type_name -> api.AlertNotification.Status
+	27, // 29: api.AlertNotification.at:type_name -> google.protobuf.Timestamp
+	27, // 30: api.AlertNotification.created:type_name -> google.protobuf.Timestamp
+	27, // 31: api.AlertNotification.next_attempt:type_name -> google.protobuf.Timestamp
+	0,  // 32: api.Alert.severity:type_name -> api.AlertSeverity
+	4,  // 33: api.Alert.state:type_name -> api.Alert.State
+	27, // 34: api.Alert.started:type_name -> google.protobuf.Timestamp
+	27, // 35: api.Alert.resolved:type_name -> google.protobuf.Timestamp
+	22, // 36: api.Alert.notifications:type_name -> api.AlertNotification
+	23, // 37: api.ListAlertsResponse.alerts:type_name -> api.Alert
+	28, // 38: api.Alerts.GetSettings:input_type -> google.protobuf.Empty
+	9,  // 39: api.Alerts.SetSettings:input_type -> api.AlertSettings
+	28, // 40: api.Alerts.ListOverrides:input_type -> google.protobuf.Empty
+	10, // 41: api.Alerts.SetMachineOverride:input_type -> api.MachineAlertOverride
+	11, // 42: api.Alerts.SetServiceOverride:input_type -> api.ServiceAlertOverride
+	28, // 43: api.Alerts.ListChannels:input_type -> google.protobuf.Empty
+	19, // 44: api.Alerts.PutChannel:input_type -> api.AlertChannel
+	21, // 45: api.Alerts.RemoveChannel:input_type -> api.RemoveAlertChannelRequest
+	19, // 46: api.Alerts.TestChannel:input_type -> api.AlertChannel
+	24, // 47: api.Alerts.ListAlerts:input_type -> api.ListAlertsRequest
+	26, // 48: api.Alerts.RaiseAlert:input_type -> api.RaiseAlertRequest
+	9,  // 49: api.Alerts.GetSettings:output_type -> api.AlertSettings
+	9,  // 50: api.Alerts.SetSettings:output_type -> api.AlertSettings
+	12, // 51: api.Alerts.ListOverrides:output_type -> api.AlertOverrides
+	10, // 52: api.Alerts.SetMachineOverride:output_type -> api.MachineAlertOverride
+	11, // 53: api.Alerts.SetServiceOverride:output_type -> api.ServiceAlertOverride
+	20, // 54: api.Alerts.ListChannels:output_type -> api.ListAlertChannelsResponse
+	19, // 55: api.Alerts.PutChannel:output_type -> api.AlertChannel
+	28, // 56: api.Alerts.RemoveChannel:output_type -> google.protobuf.Empty
+	28, // 57: api.Alerts.TestChannel:output_type -> google.protobuf.Empty
+	25, // 58: api.Alerts.ListAlerts:output_type -> api.ListAlertsResponse
+	23, // 59: api.Alerts.RaiseAlert:output_type -> api.Alert
+	49, // [49:60] is the sub-list for method output_type
+	38, // [38:49] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_alerts_proto_init() }
@@ -1945,10 +2165,13 @@ func file_api_pb_alerts_proto_init() {
 	if File_api_pb_alerts_proto != nil {
 		return
 	}
-	file_api_pb_alerts_proto_msgTypes[11].OneofWrappers = []any{
+	file_api_pb_alerts_proto_msgTypes[14].OneofWrappers = []any{
 		(*AlertChannel_Webhook)(nil),
 		(*AlertChannel_Slack)(nil),
 		(*AlertChannel_Email)(nil),
+		(*AlertChannel_Discord)(nil),
+		(*AlertChannel_Teams)(nil),
+		(*AlertChannel_Telegram)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1956,7 +2179,7 @@ func file_api_pb_alerts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_alerts_proto_rawDesc), len(file_api_pb_alerts_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   19,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

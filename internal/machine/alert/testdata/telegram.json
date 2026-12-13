@@ -1,0 +1,6 @@
+{
+  "chat_id": "-1001234567890",
+  "text": "<b>[prod] Critical: Disk / on node-1 is 96% full (limit 95%)</b>\nCluster: prod\nSeverity: critical\nMachine: node-1\nFilesystem: /\nStarted: 2026-12-13T10:00:00Z\nAlert: disk:m1:/",
+  "parse_mode": "HTML",
+  "disable_web_page_preview": true
+}

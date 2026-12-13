@@ -18,8 +18,8 @@ type channelOptions struct {
 func newChannelCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "channel",
-		Short: "Where notifications go: webhooks, Slack and email.",
-		Long: `Where notifications go: webhooks, Slack and email.
+		Short: "Where notifications go: webhooks, Slack, email, Discord, Teams and Telegram.",
+		Long: `Where notifications go: webhooks, Slack, email, Discord, Teams and Telegram.
 
 Adding a channel sends a test notification first, from the machine you're connected to; the channel is saved only
 if it arrives. Channels and their secrets are kept in the cluster store, so every machine can send.`,
@@ -86,7 +86,57 @@ header, as "sha256=" and the hex digest.`,
 	email.Flags().StringVar(&e.From, "from", "", "Sender address.")
 	email.Flags().StringArrayVar(&e.To, "to", nil, "Recipient address. Repeat for more.")
 
-	for _, c := range []*cobra.Command{webhook, slack, email} {
+	var discordURL string
+	discord := &cobra.Command{
+		Use:   "add-discord NAME --url URL",
+		Short: "Add a Discord channel's webhook, or replace the channel with that name.",
+		Long: `Add a Discord channel's webhook, or replace the channel with that name.
+
+Make the webhook in the Discord channel's settings, under Integrations › Webhooks. Notifications are posted as an
+embed, coloured by severity, with mentions turned off.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return addChannel(cmd.Context(), cmd, opts, &pb.AlertChannel{Name: args[0],
+				Config: &pb.AlertChannel_Discord{Discord: &pb.DiscordChannel{Url: discordURL}}})
+		},
+	}
+	discord.Flags().StringVar(&discordURL, "url", "", "The webhook's URL.")
+
+	var teamsURL string
+	teams := &cobra.Command{
+		Use:   "add-teams NAME --url URL",
+		Short: "Add a Microsoft Teams workflow webhook, or replace the channel with that name.",
+		Long: `Add a Microsoft Teams workflow webhook, or replace the channel with that name.
+
+In Teams, add the Workflows template "Post to a channel when a webhook request is received" to the channel, and
+give its URL. Notifications are posted as an Adaptive Card.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return addChannel(cmd.Context(), cmd, opts, &pb.AlertChannel{Name: args[0],
+				Config: &pb.AlertChannel_Teams{Teams: &pb.TeamsChannel{Url: teamsURL}}})
+		},
+	}
+	teams.Flags().StringVar(&teamsURL, "url", "", "The workflow's URL.")
+
+	var tg pb.TelegramChannel
+	telegram := &cobra.Command{
+		Use:   "add-telegram NAME --token TOKEN --chat CHAT",
+		Short: "Add a Telegram chat, sent to by a bot, or replace the channel with that name.",
+		Long: `Add a Telegram chat, sent to by a bot, or replace the channel with that name.
+
+Make a bot with @BotFather and add it to the group or channel. The chat is its numeric ID, such as -1001234567890,
+or @channelname for a public channel.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return addChannel(cmd.Context(), cmd, opts, &pb.AlertChannel{Name: args[0],
+				Config: &pb.AlertChannel_Telegram{Telegram: &tg}})
+		},
+	}
+	telegram.Flags().StringVar(&tg.BotToken, "token", "", "The bot's token.")
+	telegram.Flags().StringVar(&tg.ChatId, "chat", "", "The chat's ID, or @channelname.")
+	telegram.Flags().StringVar(&tg.ApiUrl, "api-url", "", "A self-hosted Bot API server, in place of api.telegram.org.")
+
+	for _, c := range []*cobra.Command{webhook, slack, email, discord, teams, telegram} {
 		c.Flags().BoolVar(&opts.criticalOnly, "critical-only", false, "Send only critical alerts.")
 		c.Flags().BoolVar(&opts.noTest, "no-test", false, "Save without sending a test notification.")
 	}
@@ -162,7 +212,7 @@ header, as "sha256=" and the hex digest.`,
 			return c.RemoveAlertChannel(cmd.Context(), args[0])
 		},
 	}
-	cmd.AddCommand(webhook, slack, email, ls, test, rm)
+	cmd.AddCommand(webhook, slack, email, discord, teams, telegram, ls, test, rm)
 	return cmd
 }
 
@@ -196,6 +246,12 @@ func describeChannel(ch *pb.AlertChannel) (string, string) {
 		return "slack", "incoming webhook"
 	case *pb.AlertChannel_Email:
 		return "email", fmt.Sprint(cfg.Email.To)
+	case *pb.AlertChannel_Discord:
+		return "discord", "webhook"
+	case *pb.AlertChannel_Teams:
+		return "teams", "workflow"
+	case *pb.AlertChannel_Telegram:
+		return "telegram", "chat " + cfg.Telegram.ChatId
 	}
 	return "-", "-"
 }
