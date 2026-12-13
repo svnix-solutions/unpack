@@ -1,8 +1,9 @@
 # Volume snapshots
 
 A snapshot copies a local Docker volume to one encrypted file. The machine that holds the volume takes it and sends
-it to a target (S3-compatible storage) or streams it back to you. A restore unpacks a snapshot into a new volume on
-any machine, or over an existing volume.
+it to a target (S3-compatible storage or an SFTP server) or streams it back to you. Schedules take snapshots without
+you: the volume's machine runs them. A restore unpacks a snapshot into a new volume on any machine, or over an
+existing volume.
 
 ## The snapshot file
 
@@ -48,7 +49,8 @@ snapshots; older ones still need the old key.
 
 ## Targets
 
-A target is an S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, MinIO, RustFS and others.
+A target is an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, MinIO, RustFS and others) or a directory on
+an SFTP server.
 
 ```sh
 S3_SECRET_ACCESS_KEY=... unpack snapshot target add offsite \
@@ -63,6 +65,23 @@ key that can only read, write, list and delete under the prefix. Bucket lifecycl
 Unpack keeps them until you delete them.
 
 Uploads are multipart, 32 MiB at a time, so the largest snapshot is about 320 GB.
+
+**SFTP:**
+
+```sh
+unpack snapshot target add-sftp box --host backup.example.com --user unpack --path /srv/backups/prod \
+  --key-file ~/.ssh/unpack_backup        # or SFTP_PASSWORD=... instead of --key-file
+```
+
+- Adding a target connects from a machine first: the directory must be writable, and the server's **host key is
+  pinned**. Later connections fail if the server shows another key; add the target again to pin a new one.
+- The private key must be unencrypted. Give the target a user that can only reach its directory.
+- A relative `--path` starts at the user's login directory.
+- Files are written as `<name>.part` and renamed when complete, so a failed upload never looks like a snapshot.
+- Each operation opens its own connection. Files go to `<path>/<machine>/<volume>/<time>.tar.zst.age`, with the
+  manifest beside them, as on S3.
+
+A target a schedule uses can't be removed until the schedule is removed or changed.
 
 ## Taking a snapshot
 
@@ -80,7 +99,9 @@ unpack snapshot create pgdata --mode stop -o pgdata.tar.zst.age   # to a file in
 | `live` | The volume is copied while the containers run. Files that change during the copy may be inconsistent: use `--before` to dump a database to a file first. |
 
 **Hooks:**
-- `--before` and `--after` run `sh -c COMMAND` in a container on the volume's machine.
+- `--before` and `--after` run `sh -c COMMAND` in a container on the volume's machine. Name the container, or a
+  service: then one of the service's running containers on that machine is used, which keeps a schedule working
+  after a redeploy renames the containers.
 - A failed `--before` aborts the snapshot, before anything is stopped.
 - A failed `--after` is reported, and the snapshot is kept.
 - Each hook may run for 5 minutes (`--hook-timeout`). Its output goes to the snapshot's log.
@@ -89,6 +110,35 @@ Only one snapshot or restore of a volume runs at a time on a machine.
 
 Only plain local volumes can be snapshotted. Volumes with driver options, such as an NFS mount, can't be, and
 neither can bind mounts or tmpfs.
+
+## Schedules
+
+```sh
+unpack snapshot schedule add pgdata --target offsite --cron '0 3 * * *' --tz Europe/Berlin --mode live \
+  --before 'db: pg_dump -U postgres -f /var/lib/postgresql/data/dump.sql'
+unpack snapshot schedule ls                # with the next run of each
+unpack snapshot schedule add pgdata --id ID --target offsite --cron '@daily'   # change one
+unpack snapshot schedule rm ID
+unpack snapshot runs [VOLUME] [-m MACHINE] [--logs]
+```
+
+- **Who runs it:** the machine that holds the volume. Schedules live in the cluster store and every machine checks
+  its own every 10 seconds, so they run with no client or console connected, and changes need no restart.
+- **When:** `--cron` takes five fields (minute, hour, day of month, month, day of week) or `@hourly`, `@daily`,
+  `@weekly` or `@monthly`, in the `--tz` time zone (IANA names; UTC by default). Daylight saving follows the zone.
+  Seconds and `@every` aren't supported.
+- **Several per volume:** for example hourly to a nearby target and daily to an offsite one.
+- **One at a time:** only one snapshot or restore of a volume runs at once on its machine. A run due while another is
+  going is **skipped**, and the skip is recorded with the reason. It isn't retried.
+- **Missed runs:** if the machine was down or `unpackd` was stopped when runs were due, the schedule runs **once**
+  when it's back, marked as a catch-up, however many times it missed.
+- **Changes:** a new or changed schedule only runs at times after the change, so it never runs straight away.
+
+**Run history** is kept on each machine in `snapshots.db` in its data directory: when each run was due and ran, its
+result, the snapshot's key and size, and its log (the last 64 KiB). Each schedule keeps its last 200 runs, for up to
+90 days. A run going when `unpackd` stopped is marked interrupted, and isn't run again. Removing a schedule keeps
+its runs until they age out. `snapshots.db` can be deleted while `unpackd` is stopped: only the history is lost,
+and each schedule then waits for its next time.
 
 ## Listing and deleting
 
@@ -142,7 +192,12 @@ Database files usually compress well: a 47 MB Postgres data directory made a 6.8
 The `Snapshots` service is in [`api/pb/snapshots.proto`](../api/pb/snapshots.proto). `pkg/client` wraps it:
 - `SnapshotVolume` and `RestoreVolume`;
 - `ListSnapshots` and `DeleteSnapshot`;
-- `SnapshotSettings`, `SetSnapshotPublicKey`, `PutSnapshotTarget` and `DeleteSnapshotTarget`.
+- `SnapshotSettings`, `SetSnapshotPublicKey`, `PutSnapshotTarget`, `TestSnapshotTarget` and `DeleteSnapshotTarget`;
+- `ListSnapshotSchedules`, `PutSnapshotSchedule`, `DeleteSnapshotSchedule` and `ListSnapshotRuns`.
 
-`Snapshot` and `Restore` go to the volume's machine (`machines` metadata with one machine). The other calls work on
-any machine. `GetSettings` never returns targets' secrets; `PutTarget` with an empty secret keeps the stored one.
+`Snapshot`, `Restore` and `ListRuns` go to the volume's machine (`machines` metadata with one machine). The other
+calls work on any machine. `GetSettings` never returns targets' secrets; `PutTarget` with an empty secret keeps the
+stored one, and an SFTP target without a host key keeps the stored one for the same host and port, or pins the key
+the server shows. `TestTarget` checks a target without storing it, and returns an SFTP server's host key and its
+fingerprint. `PutSchedule` takes the machine by ID, or by name or ID in `machine_name`, and returns the schedule with
+its next five runs.

@@ -143,6 +143,51 @@ keep its stored secret. Targets are stored in the cluster store, where every mac
 	add.Flags().StringVar(&s3.AccessKeyId, "access-key-id", "", "Access key ID.")
 	add.Flags().BoolVar(&s3.Insecure, "insecure", false, "Use plain HTTP, for a local MinIO.")
 
+	sf := &pb.SFTPTarget{}
+	var keyFile string
+	addSFTP := &cobra.Command{
+		Use:   "add-sftp NAME",
+		Short: "Add or replace an SFTP target.",
+		Long: `Add or replace an SFTP target: a directory on an SSH server.
+
+A machine connects first, checks the directory can be written, and pins the server's host key: later connections
+fail if the server shows another. Give an unencrypted private key with --key-file, or the password in the
+SFTP_PASSWORD environment variable. Leave both out when replacing a target to keep its stored credentials.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			uncli := cmd.Context().Value("cli").(*cli.CLI)
+			if keyFile != "" {
+				b, err := os.ReadFile(keyFile)
+				if err != nil {
+					return fmt.Errorf("read key: %w", err)
+				}
+				sf.PrivateKey = string(b)
+			}
+			sf.Password = os.Getenv("SFTP_PASSWORD")
+			t := &pb.SnapshotTarget{Name: args[0], Kind: &pb.SnapshotTarget_Sftp{Sftp: sf}}
+			c, err := uncli.ConnectCluster(cmd.Context())
+			if err != nil {
+				return fmt.Errorf("connect to cluster: %w", err)
+			}
+			defer c.Close()
+			test, err := c.TestSnapshotTarget(cmd.Context(), t)
+			if err != nil {
+				return err
+			}
+			sf.HostKey = test.HostKey
+			if err = c.PutSnapshotTarget(cmd.Context(), t); err != nil {
+				return err
+			}
+			fmt.Printf("Target '%s' saved, with the server's host key pinned: %s\n", args[0], test.HostKeyFingerprint)
+			return nil
+		},
+	}
+	addSFTP.Flags().StringVar(&sf.Host, "host", "", "Server name or address.")
+	addSFTP.Flags().Uint32Var(&sf.Port, "port", 22, "SSH port.")
+	addSFTP.Flags().StringVar(&sf.User, "user", "", "User to log in as.")
+	addSFTP.Flags().StringVar(&sf.Path, "path", "", "Directory for the snapshots. Relative paths start at the login directory.")
+	addSFTP.Flags().StringVar(&keyFile, "key-file", "", "Unencrypted private key to log in with.")
+
 	ls := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
@@ -164,10 +209,17 @@ keep its stored secret. Targets are stored in the cluster store, where every mac
 				return nil
 			}
 			t := tui.NewTable()
-			t.Headers("NAME", "ENDPOINT", "BUCKET", "PREFIX")
+			t.Headers("NAME", "TYPE", "WHERE", "PREFIX OR PATH")
 			for _, tg := range s.Targets {
 				if b := tg.GetS3(); b != nil {
-					t.Row(tg.Name, b.Endpoint, b.Bucket, b.Prefix)
+					t.Row(tg.Name, "s3", b.Endpoint+"/"+b.Bucket, b.Prefix)
+				}
+				if f := tg.GetSftp(); f != nil {
+					where := f.User + "@" + f.Host
+					if f.Port != 0 && f.Port != 22 {
+						where += fmt.Sprintf(":%d", f.Port)
+					}
+					t.Row(tg.Name, "sftp", where, f.Path)
 				}
 			}
 			lipgloss.Println(t)
@@ -190,6 +242,6 @@ keep its stored secret. Targets are stored in the cluster store, where every mac
 			return c.DeleteSnapshotTarget(cmd.Context(), args[0])
 		},
 	}
-	cmd.AddCommand(add, ls, rm)
+	cmd.AddCommand(add, addSFTP, ls, rm)
 	return cmd
 }

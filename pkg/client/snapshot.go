@@ -176,3 +176,40 @@ func (cli *Client) DeleteSnapshotTarget(ctx context.Context, name string) error 
 	_, err := cli.snapshots.DeleteTarget(ctx, &pb.DeleteSnapshotTargetRequest{Name: name})
 	return err
 }
+
+// TestSnapshotTarget connects to a target without storing it. For SFTP it returns the server's host key.
+func (cli *Client) TestSnapshotTarget(ctx context.Context, t *pb.SnapshotTarget) (*pb.TestSnapshotTargetResponse, error) {
+	return cli.snapshots.TestTarget(ctx, t)
+}
+
+// ListSnapshotSchedules lists the cluster's snapshot schedules, with their next runs.
+func (cli *Client) ListSnapshotSchedules(ctx context.Context) ([]*pb.SnapshotSchedule, error) {
+	resp, err := cli.snapshots.ListSchedules(ctx, &emptypb.Empty{})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Schedules, nil
+}
+
+// PutSnapshotSchedule adds a schedule, or replaces the one with its ID, and returns it as stored. The machine can be
+// given by ID, or by name or ID in MachineName.
+func (cli *Client) PutSnapshotSchedule(ctx context.Context, s *pb.SnapshotSchedule) (*pb.SnapshotSchedule, error) {
+	return cli.snapshots.PutSchedule(ctx, s)
+}
+
+// DeleteSnapshotSchedule removes a schedule.
+func (cli *Client) DeleteSnapshotSchedule(ctx context.Context, id string) error {
+	_, err := cli.snapshots.DeleteSchedule(ctx, &pb.DeleteSnapshotScheduleRequest{Id: id})
+	return err
+}
+
+// ListSnapshotRuns lists the scheduled runs on machine (name or ID), newest first.
+func (cli *Client) ListSnapshotRuns(
+	ctx context.Context, machine string, req *pb.ListSnapshotRunsRequest,
+) ([]*pb.SnapshotRun, error) {
+	resp, err := cli.snapshots.ListRuns(ProxySingleMachineContext(ctx, machine), req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Runs, nil
+}

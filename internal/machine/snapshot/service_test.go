@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -184,7 +185,19 @@ func suffixMark(name string) string {
 
 func (d *fakeDocker) ContainerList(_ context.Context, o container.ListOptions) ([]container.Summary, error) {
 	var ctrs []container.Summary
-	for _, name := range d.mounts[o.Filters.Get("volume")[0]] {
+	names := []string{}
+	if vols := o.Filters.Get("volume"); len(vols) > 0 {
+		names = d.mounts[vols[0]]
+	} else {
+		for _, ns := range d.mounts {
+			for _, n := range ns {
+				if !slices.Contains(names, n) {
+					names = append(names, n)
+				}
+			}
+		}
+	}
+	for _, name := range names {
 		ctrs = append(ctrs, container.Summary{ID: name + "-id-0123456789", Names: []string{"/" + name},
 			Labels: map[string]string{"unpack.service.name": strings.Split(name, "-")[0]}})
 	}
@@ -231,18 +244,44 @@ func (d *fakeDocker) takeCalls() []string {
 
 type env struct {
 	client pb.SnapshotsClient
+	srv    *Server
 	docker *fakeDocker
 	bucket *memStore
 	key    string // the private key
+	runs   *RunsDB
+	// clock is the server's time, which tests move.
+	clock *fakeClock
+}
+
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	d := &fakeDocker{root: t.TempDir(), vols: map[string]bool{}, mounts: map[string][]string{}}
 	bucket := &memStore{objects: map[string][]byte{}}
-	s := NewServer(d, &memKeyspace{m: map[string][]byte{}}, func() string { return "m1-id" },
+	runs, err := OpenRunsDB(filepath.Join(t.TempDir(), RunsDBFileName))
+	require.NoError(t, err)
+	t.Cleanup(func() { runs.Close() })
+	s := NewServer(d, &memKeyspace{m: map[string][]byte{}}, runs, func() string { return "m1-id" },
 		func() string { return "node1" })
 	s.newStore = func(Target) (objectStore, error) { return bucket, nil }
+	clock := &fakeClock{t: time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)}
+	s.now = clock.now
 
 	lis := bufconn.Listen(1 << 20)
 	gs := grpc.NewServer()
@@ -254,7 +293,7 @@ func newEnv(t *testing.T) *env {
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
 
-	e := &env{client: pb.NewSnapshotsClient(conn), docker: d, bucket: bucket}
+	e := &env{client: pb.NewSnapshotsClient(conn), srv: s, docker: d, bucket: bucket, runs: runs, clock: clock}
 	key := newKey(t)
 	e.key = key.String()
 	ctx := context.Background()
@@ -461,4 +500,17 @@ func TestSettingsHideSecrets(t *testing.T) {
 	require.NoError(t, err)
 	_, err = e.client.DeleteTarget(ctx, &pb.DeleteSnapshotTargetRequest{Name: "s3"})
 	assert.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestHookContainerByNameOrService(t *testing.T) {
+	d := &fakeDocker{mounts: map[string][]string{"pgdata": {"db-a1b2", "db-c3d4"}, "other": {"web-x9"}}}
+	ctx := context.Background()
+	got, err := hookContainer(ctx, d, "web-x9")
+	require.NoError(t, err)
+	assert.Equal(t, "web-x9", got, "a container's own name")
+	got, err = hookContainer(ctx, d, "db")
+	require.NoError(t, err)
+	assert.Equal(t, "db-a1b2", got, "a service name picks one of its containers")
+	_, err = hookContainer(ctx, d, "cache")
+	assert.ErrorContains(t, err, `no running container or service named "cache"`)
 }

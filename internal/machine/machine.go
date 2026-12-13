@@ -219,6 +219,8 @@ type Machine struct {
 	streamCanceller *grpcshutdown.StreamCanceller
 	// stats samples the machine and its containers and keeps their history.
 	stats *stats.Service
+	// snapshots serves the Snapshots API and runs this machine's snapshot schedules.
+	snapshots *snapshot.Server
 
 	// mu protects the Machine from concurrent reads and writes.
 	mu sync.RWMutex
@@ -362,8 +364,26 @@ func NewMachine(config *Config) (*Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for snapshot settings: %w", err)
 	}
-	snapshotServer := snapshot.NewServer(config.DockerClient, snapshotSettings,
+	snapshotRuns, err := snapshot.OpenRunsDB(filepath.Join(config.DataDir, snapshot.RunsDBFileName))
+	if err != nil {
+		return nil, fmt.Errorf("init snapshot runs database: %w", err)
+	}
+	snapshotServer := snapshot.NewServer(config.DockerClient, snapshotSettings, snapshotRuns,
 		func() string { return m.state.ID }, func() string { return m.state.Name })
+	snapshotServer.SetMachines(func(ctx context.Context) (map[string]string, error) {
+		resp, err := c.ListMachines(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		names := make(map[string]string, len(resp.Machines))
+		for _, mm := range resp.Machines {
+			if mm.Machine != nil {
+				names[mm.Machine.Id] = mm.Machine.Name
+			}
+		}
+		return names, nil
+	})
+	m.snapshots = snapshotServer
 
 	machineAPIServer := grpc.NewServer(grpc.StreamInterceptor(streamCanceller.Interceptor))
 	pb.RegisterMachineServer(machineAPIServer, m)
@@ -525,6 +545,10 @@ func (m *Machine) Run(ctx context.Context) error {
 	// Sample the machine's resource usage. It runs before the machine is in a cluster, then uses the default retention.
 	errGroup.Go(func() error {
 		return m.stats.Run(ctx)
+	})
+	// Run this machine's snapshot schedules. Until the machine is in a cluster, it has none.
+	errGroup.Go(func() error {
+		return m.snapshots.RunSchedules(ctx)
 	})
 
 	// Signal that the machine is ready.

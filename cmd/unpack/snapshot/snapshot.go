@@ -41,6 +41,8 @@ private key safe: without it no snapshot can be restored. A snapshot restores wi
 		newRestoreCommand(),
 		newKeyCommand(),
 		newTargetCommand(),
+		newScheduleCommand(),
+		newRunsCommand(),
 	)
 	return cmd
 }
