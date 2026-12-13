@@ -120,6 +120,33 @@ func startContainers(d Docker, ctrs []container.Summary, log func(string)) error
 const hookOutputLimit = 64 << 10
 
 // runHook runs a command in a container and waits for it. A non-zero exit is an error. The output goes to log.
+// hookContainer finds the container a hook runs in: a running container with that name or ID, or else a running
+// container of the service with that name. A service name keeps a schedule working after the service is redeployed
+// and its containers get new names.
+func hookContainer(ctx context.Context, d Docker, name string) (string, error) {
+	if name == "" {
+		return "", errors.New("the command needs a container or service to run in")
+	}
+	ctrs, err := d.ContainerList(ctx, container.ListOptions{})
+	if err != nil {
+		return "", fmt.Errorf("list containers: %w", err)
+	}
+	var ofService []string
+	for _, c := range ctrs {
+		if containerName(c) == name || c.ID == name || (len(name) >= 12 && strings.HasPrefix(c.ID, name)) {
+			return containerName(c), nil
+		}
+		if c.Labels[api.LabelServiceName] == name {
+			ofService = append(ofService, containerName(c))
+		}
+	}
+	if len(ofService) == 0 {
+		return "", fmt.Errorf("no running container or service named %q on this machine", name)
+	}
+	slices.Sort(ofService)
+	return ofService[0], nil
+}
+
 func runHook(ctx context.Context, d Docker, ctr string, cmd []string, timeout time.Duration, log func(string)) error {
 	if len(cmd) == 0 {
 		return errors.New("the hook has no command")
@@ -130,6 +157,10 @@ func runHook(ctx context.Context, d Docker, ctr string, cmd []string, timeout ti
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	ctr, err := hookContainer(ctx, d, ctr)
+	if err != nil {
+		return err
+	}
 	log(fmt.Sprintf("Running in %s: %s", ctr, strings.Join(cmd, " ")))
 	exec, err := d.ContainerExecCreate(ctx, ctr, container.ExecOptions{
 		Cmd: cmd, AttachStdout: true, AttachStderr: true,

@@ -77,6 +77,66 @@ func (SnapshotConsistency) EnumDescriptor() ([]byte, []int) {
 	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{0}
 }
 
+type SnapshotRunStatus int32
+
+const (
+	SnapshotRunStatus_SNAPSHOT_RUN_STATUS_UNSPECIFIED SnapshotRunStatus = 0
+	SnapshotRunStatus_RUNNING                         SnapshotRunStatus = 1
+	SnapshotRunStatus_SUCCEEDED                       SnapshotRunStatus = 2
+	SnapshotRunStatus_FAILED                          SnapshotRunStatus = 3
+	// Not run: another snapshot or restore of the volume was going.
+	SnapshotRunStatus_SKIPPED SnapshotRunStatus = 4
+	// unpackd stopped during the run.
+	SnapshotRunStatus_INTERRUPTED SnapshotRunStatus = 5
+)
+
+// Enum value maps for SnapshotRunStatus.
+var (
+	SnapshotRunStatus_name = map[int32]string{
+		0: "SNAPSHOT_RUN_STATUS_UNSPECIFIED",
+		1: "RUNNING",
+		2: "SUCCEEDED",
+		3: "FAILED",
+		4: "SKIPPED",
+		5: "INTERRUPTED",
+	}
+	SnapshotRunStatus_value = map[string]int32{
+		"SNAPSHOT_RUN_STATUS_UNSPECIFIED": 0,
+		"RUNNING":                         1,
+		"SUCCEEDED":                       2,
+		"FAILED":                          3,
+		"SKIPPED":                         4,
+		"INTERRUPTED":                     5,
+	}
+)
+
+func (x SnapshotRunStatus) Enum() *SnapshotRunStatus {
+	p := new(SnapshotRunStatus)
+	*p = x
+	return p
+}
+
+func (x SnapshotRunStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SnapshotRunStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_pb_snapshots_proto_enumTypes[1].Descriptor()
+}
+
+func (SnapshotRunStatus) Type() protoreflect.EnumType {
+	return &file_api_pb_snapshots_proto_enumTypes[1]
+}
+
+func (x SnapshotRunStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SnapshotRunStatus.Descriptor instead.
+func (SnapshotRunStatus) EnumDescriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{1}
+}
+
 // SnapshotHook runs a command in a container before or after a snapshot, such as a database dump.
 type SnapshotHook struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1279,6 +1339,7 @@ type SnapshotTarget struct {
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*SnapshotTarget_S3
+	//	*SnapshotTarget_Sftp
 	Kind          isSnapshotTarget_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1337,6 +1398,15 @@ func (x *SnapshotTarget) GetS3() *S3Target {
 	return nil
 }
 
+func (x *SnapshotTarget) GetSftp() *SFTPTarget {
+	if x != nil {
+		if x, ok := x.Kind.(*SnapshotTarget_Sftp); ok {
+			return x.Sftp
+		}
+	}
+	return nil
+}
+
 type isSnapshotTarget_Kind interface {
 	isSnapshotTarget_Kind()
 }
@@ -1345,7 +1415,13 @@ type SnapshotTarget_S3 struct {
 	S3 *S3Target `protobuf:"bytes,2,opt,name=s3,proto3,oneof"`
 }
 
+type SnapshotTarget_Sftp struct {
+	Sftp *SFTPTarget `protobuf:"bytes,3,opt,name=sftp,proto3,oneof"`
+}
+
 func (*SnapshotTarget_S3) isSnapshotTarget_Kind() {}
+
+func (*SnapshotTarget_Sftp) isSnapshotTarget_Kind() {}
 
 // S3Target is an S3-compatible bucket: AWS, R2, B2, MinIO and others.
 type S3Target struct {
@@ -1452,6 +1528,114 @@ func (x *S3Target) GetInsecure() bool {
 	return false
 }
 
+// SFTPTarget is a directory on an SFTP server.
+type SFTPTarget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// 22 when not set.
+	Port uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	User string `protobuf:"bytes,3,opt,name=user,proto3" json:"user,omitempty"`
+	// Directory for every file, such as /backups/unpack. Relative paths start at the user's login directory. Optional.
+	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	// Write-only, like the secrets below: an unencrypted private key in OpenSSH or PEM format.
+	PrivateKey string `protobuf:"bytes,5,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`
+	// Write-only. Used when there's no private key.
+	Password string `protobuf:"bytes,6,opt,name=password,proto3" json:"password,omitempty"`
+	// Set by GetSettings when a private key or password is stored.
+	HasSecret bool `protobuf:"varint,7,opt,name=has_secret,json=hasSecret,proto3" json:"has_secret,omitempty"`
+	// The server's host key, in authorized_keys format. Connections fail if the server shows another. When PutTarget
+	// gets none, it keeps the stored one for the same host and port, or connects and pins the key the server shows.
+	HostKey       string `protobuf:"bytes,8,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SFTPTarget) Reset() {
+	*x = SFTPTarget{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SFTPTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SFTPTarget) ProtoMessage() {}
+
+func (x *SFTPTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SFTPTarget.ProtoReflect.Descriptor instead.
+func (*SFTPTarget) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SFTPTarget) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *SFTPTarget) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *SFTPTarget) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *SFTPTarget) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SFTPTarget) GetPrivateKey() string {
+	if x != nil {
+		return x.PrivateKey
+	}
+	return ""
+}
+
+func (x *SFTPTarget) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *SFTPTarget) GetHasSecret() bool {
+	if x != nil {
+		return x.HasSecret
+	}
+	return false
+}
+
+func (x *SFTPTarget) GetHostKey() string {
+	if x != nil {
+		return x.HostKey
+	}
+	return ""
+}
+
 type DeleteSnapshotTargetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1461,7 +1645,7 @@ type DeleteSnapshotTargetRequest struct {
 
 func (x *DeleteSnapshotTargetRequest) Reset() {
 	*x = DeleteSnapshotTargetRequest{}
-	mi := &file_api_pb_snapshots_proto_msgTypes[18]
+	mi := &file_api_pb_snapshots_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1473,7 +1657,7 @@ func (x *DeleteSnapshotTargetRequest) String() string {
 func (*DeleteSnapshotTargetRequest) ProtoMessage() {}
 
 func (x *DeleteSnapshotTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_snapshots_proto_msgTypes[18]
+	mi := &file_api_pb_snapshots_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1486,7 +1670,7 @@ func (x *DeleteSnapshotTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSnapshotTargetRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSnapshotTargetRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{18}
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DeleteSnapshotTargetRequest) GetName() string {
@@ -1494,6 +1678,567 @@ func (x *DeleteSnapshotTargetRequest) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+type TestSnapshotTargetResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// SFTP only: the server's host key in authorized_keys format, and its SHA256 fingerprint.
+	HostKey            string `protobuf:"bytes,1,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
+	HostKeyFingerprint string `protobuf:"bytes,2,opt,name=host_key_fingerprint,json=hostKeyFingerprint,proto3" json:"host_key_fingerprint,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *TestSnapshotTargetResponse) Reset() {
+	*x = TestSnapshotTargetResponse{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestSnapshotTargetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestSnapshotTargetResponse) ProtoMessage() {}
+
+func (x *TestSnapshotTargetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestSnapshotTargetResponse.ProtoReflect.Descriptor instead.
+func (*TestSnapshotTargetResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *TestSnapshotTargetResponse) GetHostKey() string {
+	if x != nil {
+		return x.HostKey
+	}
+	return ""
+}
+
+func (x *TestSnapshotTargetResponse) GetHostKeyFingerprint() string {
+	if x != nil {
+		return x.HostKeyFingerprint
+	}
+	return ""
+}
+
+// SnapshotSchedule takes snapshots of a volume to a target at the times its cron expression gives. The volume's
+// machine runs it, so it keeps running when no client is connected. A volume can have several schedules; only one
+// snapshot of it runs at a time, and a run due while another is going is skipped and recorded.
+type SnapshotSchedule struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty in PutSchedule for a new schedule.
+	Id     string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Volume string `protobuf:"bytes,2,opt,name=volume,proto3" json:"volume,omitempty"`
+	// The machine that holds the volume.
+	MachineId string `protobuf:"bytes,3,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// Set by the server from the machine ID.
+	MachineName string `protobuf:"bytes,4,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
+	Target      string `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
+	// Five fields (minute, hour, day of month, month, day of week), or @hourly, @daily, @weekly or @monthly.
+	Cron string `protobuf:"bytes,6,opt,name=cron,proto3" json:"cron,omitempty"`
+	// IANA time zone the cron expression is in, such as Europe/Berlin. UTC when empty.
+	TimeZone    string              `protobuf:"bytes,7,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	Consistency SnapshotConsistency `protobuf:"varint,8,opt,name=consistency,proto3,enum=api.SnapshotConsistency" json:"consistency,omitempty"`
+	Before      *SnapshotHook       `protobuf:"bytes,9,opt,name=before,proto3" json:"before,omitempty"`
+	After       *SnapshotHook       `protobuf:"bytes,10,opt,name=after,proto3" json:"after,omitempty"`
+	// When it was last added or changed. Times before it are never due, so a change doesn't run at once.
+	Updated *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=updated,proto3" json:"updated,omitempty"`
+	// The next five times it's due. Read-only.
+	NextRuns      []*timestamppb.Timestamp `protobuf:"bytes,12,rep,name=next_runs,json=nextRuns,proto3" json:"next_runs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SnapshotSchedule) Reset() {
+	*x = SnapshotSchedule{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SnapshotSchedule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SnapshotSchedule) ProtoMessage() {}
+
+func (x *SnapshotSchedule) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SnapshotSchedule.ProtoReflect.Descriptor instead.
+func (*SnapshotSchedule) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *SnapshotSchedule) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetVolume() string {
+	if x != nil {
+		return x.Volume
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetMachineName() string {
+	if x != nil {
+		return x.MachineName
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetCron() string {
+	if x != nil {
+		return x.Cron
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
+func (x *SnapshotSchedule) GetConsistency() SnapshotConsistency {
+	if x != nil {
+		return x.Consistency
+	}
+	return SnapshotConsistency_SNAPSHOT_CONSISTENCY_UNSPECIFIED
+}
+
+func (x *SnapshotSchedule) GetBefore() *SnapshotHook {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+func (x *SnapshotSchedule) GetAfter() *SnapshotHook {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+func (x *SnapshotSchedule) GetUpdated() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Updated
+	}
+	return nil
+}
+
+func (x *SnapshotSchedule) GetNextRuns() []*timestamppb.Timestamp {
+	if x != nil {
+		return x.NextRuns
+	}
+	return nil
+}
+
+type ListSnapshotSchedulesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Schedules     []*SnapshotSchedule    `protobuf:"bytes,1,rep,name=schedules,proto3" json:"schedules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSnapshotSchedulesResponse) Reset() {
+	*x = ListSnapshotSchedulesResponse{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSnapshotSchedulesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSnapshotSchedulesResponse) ProtoMessage() {}
+
+func (x *ListSnapshotSchedulesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSnapshotSchedulesResponse.ProtoReflect.Descriptor instead.
+func (*ListSnapshotSchedulesResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListSnapshotSchedulesResponse) GetSchedules() []*SnapshotSchedule {
+	if x != nil {
+		return x.Schedules
+	}
+	return nil
+}
+
+type DeleteSnapshotScheduleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteSnapshotScheduleRequest) Reset() {
+	*x = DeleteSnapshotScheduleRequest{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSnapshotScheduleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSnapshotScheduleRequest) ProtoMessage() {}
+
+func (x *DeleteSnapshotScheduleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSnapshotScheduleRequest.ProtoReflect.Descriptor instead.
+func (*DeleteSnapshotScheduleRequest) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *DeleteSnapshotScheduleRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// SnapshotRun is a scheduled snapshot that ran, or was skipped.
+type SnapshotRun struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	ScheduleId  string                 `protobuf:"bytes,2,opt,name=schedule_id,json=scheduleId,proto3" json:"schedule_id,omitempty"`
+	Volume      string                 `protobuf:"bytes,3,opt,name=volume,proto3" json:"volume,omitempty"`
+	Target      string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	Consistency SnapshotConsistency    `protobuf:"varint,5,opt,name=consistency,proto3,enum=api.SnapshotConsistency" json:"consistency,omitempty"`
+	// When it was due. A catch-up run is due earlier than it started.
+	Due      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=due,proto3" json:"due,omitempty"`
+	Started  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=started,proto3" json:"started,omitempty"`
+	Finished *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=finished,proto3" json:"finished,omitempty"`
+	Status   SnapshotRunStatus      `protobuf:"varint,9,opt,name=status,proto3,enum=api.SnapshotRunStatus" json:"status,omitempty"`
+	// Why it failed or was skipped, or the after hook's error when it succeeded.
+	Error string `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
+	// Ran after the machine was down or unpackd was stopped when it was due. Missed runs make one catch-up run.
+	CatchUp bool `protobuf:"varint,11,opt,name=catch_up,json=catchUp,proto3" json:"catch_up,omitempty"`
+	// The snapshot's key on the target, its size and the bytes of files, when it succeeded.
+	Key         string `protobuf:"bytes,12,opt,name=key,proto3" json:"key,omitempty"`
+	Size        uint64 `protobuf:"varint,13,opt,name=size,proto3" json:"size,omitempty"`
+	VolumeBytes uint64 `protobuf:"varint,14,opt,name=volume_bytes,json=volumeBytes,proto3" json:"volume_bytes,omitempty"`
+	// The run's log, when asked for. At most 64 KiB, the end kept.
+	Log           string `protobuf:"bytes,15,opt,name=log,proto3" json:"log,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SnapshotRun) Reset() {
+	*x = SnapshotRun{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SnapshotRun) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SnapshotRun) ProtoMessage() {}
+
+func (x *SnapshotRun) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SnapshotRun.ProtoReflect.Descriptor instead.
+func (*SnapshotRun) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SnapshotRun) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *SnapshotRun) GetScheduleId() string {
+	if x != nil {
+		return x.ScheduleId
+	}
+	return ""
+}
+
+func (x *SnapshotRun) GetVolume() string {
+	if x != nil {
+		return x.Volume
+	}
+	return ""
+}
+
+func (x *SnapshotRun) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *SnapshotRun) GetConsistency() SnapshotConsistency {
+	if x != nil {
+		return x.Consistency
+	}
+	return SnapshotConsistency_SNAPSHOT_CONSISTENCY_UNSPECIFIED
+}
+
+func (x *SnapshotRun) GetDue() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Due
+	}
+	return nil
+}
+
+func (x *SnapshotRun) GetStarted() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Started
+	}
+	return nil
+}
+
+func (x *SnapshotRun) GetFinished() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Finished
+	}
+	return nil
+}
+
+func (x *SnapshotRun) GetStatus() SnapshotRunStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SnapshotRunStatus_SNAPSHOT_RUN_STATUS_UNSPECIFIED
+}
+
+func (x *SnapshotRun) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *SnapshotRun) GetCatchUp() bool {
+	if x != nil {
+		return x.CatchUp
+	}
+	return false
+}
+
+func (x *SnapshotRun) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SnapshotRun) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *SnapshotRun) GetVolumeBytes() uint64 {
+	if x != nil {
+		return x.VolumeBytes
+	}
+	return 0
+}
+
+func (x *SnapshotRun) GetLog() string {
+	if x != nil {
+		return x.Log
+	}
+	return ""
+}
+
+type ListSnapshotRunsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only this volume's runs. Optional.
+	Volume string `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
+	// Only this schedule's runs. Optional.
+	ScheduleId string `protobuf:"bytes,2,opt,name=schedule_id,json=scheduleId,proto3" json:"schedule_id,omitempty"`
+	// At most this many, 50 when not set, 500 at most.
+	Limit uint32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Include each run's log.
+	Logs          bool `protobuf:"varint,4,opt,name=logs,proto3" json:"logs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSnapshotRunsRequest) Reset() {
+	*x = ListSnapshotRunsRequest{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSnapshotRunsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSnapshotRunsRequest) ProtoMessage() {}
+
+func (x *ListSnapshotRunsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSnapshotRunsRequest.ProtoReflect.Descriptor instead.
+func (*ListSnapshotRunsRequest) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListSnapshotRunsRequest) GetVolume() string {
+	if x != nil {
+		return x.Volume
+	}
+	return ""
+}
+
+func (x *ListSnapshotRunsRequest) GetScheduleId() string {
+	if x != nil {
+		return x.ScheduleId
+	}
+	return ""
+}
+
+func (x *ListSnapshotRunsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListSnapshotRunsRequest) GetLogs() bool {
+	if x != nil {
+		return x.Logs
+	}
+	return false
+}
+
+type ListSnapshotRunsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Runs          []*SnapshotRun         `protobuf:"bytes,1,rep,name=runs,proto3" json:"runs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSnapshotRunsResponse) Reset() {
+	*x = ListSnapshotRunsResponse{}
+	mi := &file_api_pb_snapshots_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSnapshotRunsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSnapshotRunsResponse) ProtoMessage() {}
+
+func (x *ListSnapshotRunsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_snapshots_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSnapshotRunsResponse.ProtoReflect.Descriptor instead.
+func (*ListSnapshotRunsResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_snapshots_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ListSnapshotRunsResponse) GetRuns() []*SnapshotRun {
+	if x != nil {
+		return x.Runs
+	}
+	return nil
 }
 
 var File_api_pb_snapshots_proto protoreflect.FileDescriptor
@@ -1581,10 +2326,11 @@ const file_api_pb_snapshots_proto_rawDesc = "" +
 	"\atargets\x18\x02 \x03(\v2\x13.api.SnapshotTargetR\atargets\"<\n" +
 	"\x1bSetSnapshotPublicKeyRequest\x12\x1d\n" +
 	"\n" +
-	"public_key\x18\x01 \x01(\tR\tpublicKey\"M\n" +
+	"public_key\x18\x01 \x01(\tR\tpublicKey\"t\n" +
 	"\x0eSnapshotTarget\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
-	"\x02s3\x18\x02 \x01(\v2\r.api.S3TargetH\x00R\x02s3B\x06\n" +
+	"\x02s3\x18\x02 \x01(\v2\r.api.S3TargetH\x00R\x02s3\x12%\n" +
+	"\x04sftp\x18\x03 \x01(\v2\x0f.api.SFTPTargetH\x00R\x04sftpB\x06\n" +
 	"\x04kind\"\xf9\x01\n" +
 	"\bS3Target\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
@@ -1595,13 +2341,81 @@ const file_api_pb_snapshots_proto_rawDesc = "" +
 	"\x11secret_access_key\x18\x06 \x01(\tR\x0fsecretAccessKey\x12\x1d\n" +
 	"\n" +
 	"has_secret\x18\a \x01(\bR\thasSecret\x12\x1a\n" +
-	"\binsecure\x18\b \x01(\bR\binsecure\"1\n" +
+	"\binsecure\x18\b \x01(\bR\binsecure\"\xd3\x01\n" +
+	"\n" +
+	"SFTPTarget\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\x12\x12\n" +
+	"\x04user\x18\x03 \x01(\tR\x04user\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x12\x1f\n" +
+	"\vprivate_key\x18\x05 \x01(\tR\n" +
+	"privateKey\x12\x1a\n" +
+	"\bpassword\x18\x06 \x01(\tR\bpassword\x12\x1d\n" +
+	"\n" +
+	"has_secret\x18\a \x01(\bR\thasSecret\x12\x19\n" +
+	"\bhost_key\x18\b \x01(\tR\ahostKey\"1\n" +
 	"\x1bDeleteSnapshotTargetRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name*O\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"i\n" +
+	"\x1aTestSnapshotTargetResponse\x12\x19\n" +
+	"\bhost_key\x18\x01 \x01(\tR\ahostKey\x120\n" +
+	"\x14host_key_fingerprint\x18\x02 \x01(\tR\x12hostKeyFingerprint\"\xc4\x03\n" +
+	"\x10SnapshotSchedule\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06volume\x18\x02 \x01(\tR\x06volume\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x03 \x01(\tR\tmachineId\x12!\n" +
+	"\fmachine_name\x18\x04 \x01(\tR\vmachineName\x12\x16\n" +
+	"\x06target\x18\x05 \x01(\tR\x06target\x12\x12\n" +
+	"\x04cron\x18\x06 \x01(\tR\x04cron\x12\x1b\n" +
+	"\ttime_zone\x18\a \x01(\tR\btimeZone\x12:\n" +
+	"\vconsistency\x18\b \x01(\x0e2\x18.api.SnapshotConsistencyR\vconsistency\x12)\n" +
+	"\x06before\x18\t \x01(\v2\x11.api.SnapshotHookR\x06before\x12'\n" +
+	"\x05after\x18\n" +
+	" \x01(\v2\x11.api.SnapshotHookR\x05after\x124\n" +
+	"\aupdated\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\x127\n" +
+	"\tnext_runs\x18\f \x03(\v2\x1a.google.protobuf.TimestampR\bnextRuns\"T\n" +
+	"\x1dListSnapshotSchedulesResponse\x123\n" +
+	"\tschedules\x18\x01 \x03(\v2\x15.api.SnapshotScheduleR\tschedules\"/\n" +
+	"\x1dDeleteSnapshotScheduleRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x82\x04\n" +
+	"\vSnapshotRun\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
+	"\vschedule_id\x18\x02 \x01(\tR\n" +
+	"scheduleId\x12\x16\n" +
+	"\x06volume\x18\x03 \x01(\tR\x06volume\x12\x16\n" +
+	"\x06target\x18\x04 \x01(\tR\x06target\x12:\n" +
+	"\vconsistency\x18\x05 \x01(\x0e2\x18.api.SnapshotConsistencyR\vconsistency\x12,\n" +
+	"\x03due\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x03due\x124\n" +
+	"\astarted\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x126\n" +
+	"\bfinished\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\bfinished\x12.\n" +
+	"\x06status\x18\t \x01(\x0e2\x16.api.SnapshotRunStatusR\x06status\x12\x14\n" +
+	"\x05error\x18\n" +
+	" \x01(\tR\x05error\x12\x19\n" +
+	"\bcatch_up\x18\v \x01(\bR\acatchUp\x12\x10\n" +
+	"\x03key\x18\f \x01(\tR\x03key\x12\x12\n" +
+	"\x04size\x18\r \x01(\x04R\x04size\x12!\n" +
+	"\fvolume_bytes\x18\x0e \x01(\x04R\vvolumeBytes\x12\x10\n" +
+	"\x03log\x18\x0f \x01(\tR\x03log\"|\n" +
+	"\x17ListSnapshotRunsRequest\x12\x16\n" +
+	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x1f\n" +
+	"\vschedule_id\x18\x02 \x01(\tR\n" +
+	"scheduleId\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\x12\x12\n" +
+	"\x04logs\x18\x04 \x01(\bR\x04logs\"@\n" +
+	"\x18ListSnapshotRunsResponse\x12$\n" +
+	"\x04runs\x18\x01 \x03(\v2\x10.api.SnapshotRunR\x04runs*O\n" +
 	"\x13SnapshotConsistency\x12$\n" +
 	" SNAPSHOT_CONSISTENCY_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04STOP\x10\x01\x12\b\n" +
-	"\x04LIVE\x10\x022\x94\x04\n" +
+	"\x04LIVE\x10\x02*~\n" +
+	"\x11SnapshotRunStatus\x12#\n" +
+	"\x1fSNAPSHOT_RUN_STATUS_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aRUNNING\x10\x01\x12\r\n" +
+	"\tSUCCEEDED\x10\x02\x12\n" +
+	"\n" +
+	"\x06FAILED\x10\x03\x12\v\n" +
+	"\aSKIPPED\x10\x04\x12\x0f\n" +
+	"\vINTERRUPTED\x10\x052\xf9\x06\n" +
 	"\tSnapshots\x126\n" +
 	"\bSnapshot\x12\x14.api.SnapshotRequest\x1a\x12.api.SnapshotEvent0\x01\x125\n" +
 	"\aRestore\x12\x13.api.RestoreRequest\x1a\x11.api.RestoreEvent(\x010\x01\x12F\n" +
@@ -1610,7 +2424,13 @@ const file_api_pb_snapshots_proto_rawDesc = "" +
 	"\vGetSettings\x12\x16.google.protobuf.Empty\x1a\x15.api.SnapshotSettings\x12H\n" +
 	"\fSetPublicKey\x12 .api.SetSnapshotPublicKeyRequest\x1a\x16.google.protobuf.Empty\x128\n" +
 	"\tPutTarget\x12\x13.api.SnapshotTarget\x1a\x16.google.protobuf.Empty\x12H\n" +
-	"\fDeleteTarget\x12 .api.DeleteSnapshotTargetRequest\x1a\x16.google.protobuf.EmptyB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
+	"\fDeleteTarget\x12 .api.DeleteSnapshotTargetRequest\x1a\x16.google.protobuf.Empty\x12B\n" +
+	"\n" +
+	"TestTarget\x12\x13.api.SnapshotTarget\x1a\x1f.api.TestSnapshotTargetResponse\x12K\n" +
+	"\rListSchedules\x12\x16.google.protobuf.Empty\x1a\".api.ListSnapshotSchedulesResponse\x12;\n" +
+	"\vPutSchedule\x12\x15.api.SnapshotSchedule\x1a\x15.api.SnapshotSchedule\x12L\n" +
+	"\x0eDeleteSchedule\x12\".api.DeleteSnapshotScheduleRequest\x1a\x16.google.protobuf.Empty\x12G\n" +
+	"\bListRuns\x12\x1c.api.ListSnapshotRunsRequest\x1a\x1d.api.ListSnapshotRunsResponseB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
 
 var (
 	file_api_pb_snapshots_proto_rawDescOnce sync.Once
@@ -1624,71 +2444,103 @@ func file_api_pb_snapshots_proto_rawDescGZIP() []byte {
 	return file_api_pb_snapshots_proto_rawDescData
 }
 
-var file_api_pb_snapshots_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_pb_snapshots_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_api_pb_snapshots_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_api_pb_snapshots_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_api_pb_snapshots_proto_goTypes = []any{
-	(SnapshotConsistency)(0),            // 0: api.SnapshotConsistency
-	(*SnapshotHook)(nil),                // 1: api.SnapshotHook
-	(*SnapshotRequest)(nil),             // 2: api.SnapshotRequest
-	(*SnapshotEvent)(nil),               // 3: api.SnapshotEvent
-	(*SnapshotProgress)(nil),            // 4: api.SnapshotProgress
-	(*SnapshotManifest)(nil),            // 5: api.SnapshotManifest
-	(*RestoreRequest)(nil),              // 6: api.RestoreRequest
-	(*RestoreStart)(nil),                // 7: api.RestoreStart
-	(*SnapshotRef)(nil),                 // 8: api.SnapshotRef
-	(*RestoreEvent)(nil),                // 9: api.RestoreEvent
-	(*RestoreProgress)(nil),             // 10: api.RestoreProgress
-	(*RestoreResult)(nil),               // 11: api.RestoreResult
-	(*ListSnapshotsRequest)(nil),        // 12: api.ListSnapshotsRequest
-	(*ListSnapshotsResponse)(nil),       // 13: api.ListSnapshotsResponse
-	(*DeleteSnapshotRequest)(nil),       // 14: api.DeleteSnapshotRequest
-	(*SnapshotSettings)(nil),            // 15: api.SnapshotSettings
-	(*SetSnapshotPublicKeyRequest)(nil), // 16: api.SetSnapshotPublicKeyRequest
-	(*SnapshotTarget)(nil),              // 17: api.SnapshotTarget
-	(*S3Target)(nil),                    // 18: api.S3Target
-	(*DeleteSnapshotTargetRequest)(nil), // 19: api.DeleteSnapshotTargetRequest
-	(*durationpb.Duration)(nil),         // 20: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),       // 21: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),               // 22: google.protobuf.Empty
+	(SnapshotConsistency)(0),              // 0: api.SnapshotConsistency
+	(SnapshotRunStatus)(0),                // 1: api.SnapshotRunStatus
+	(*SnapshotHook)(nil),                  // 2: api.SnapshotHook
+	(*SnapshotRequest)(nil),               // 3: api.SnapshotRequest
+	(*SnapshotEvent)(nil),                 // 4: api.SnapshotEvent
+	(*SnapshotProgress)(nil),              // 5: api.SnapshotProgress
+	(*SnapshotManifest)(nil),              // 6: api.SnapshotManifest
+	(*RestoreRequest)(nil),                // 7: api.RestoreRequest
+	(*RestoreStart)(nil),                  // 8: api.RestoreStart
+	(*SnapshotRef)(nil),                   // 9: api.SnapshotRef
+	(*RestoreEvent)(nil),                  // 10: api.RestoreEvent
+	(*RestoreProgress)(nil),               // 11: api.RestoreProgress
+	(*RestoreResult)(nil),                 // 12: api.RestoreResult
+	(*ListSnapshotsRequest)(nil),          // 13: api.ListSnapshotsRequest
+	(*ListSnapshotsResponse)(nil),         // 14: api.ListSnapshotsResponse
+	(*DeleteSnapshotRequest)(nil),         // 15: api.DeleteSnapshotRequest
+	(*SnapshotSettings)(nil),              // 16: api.SnapshotSettings
+	(*SetSnapshotPublicKeyRequest)(nil),   // 17: api.SetSnapshotPublicKeyRequest
+	(*SnapshotTarget)(nil),                // 18: api.SnapshotTarget
+	(*S3Target)(nil),                      // 19: api.S3Target
+	(*SFTPTarget)(nil),                    // 20: api.SFTPTarget
+	(*DeleteSnapshotTargetRequest)(nil),   // 21: api.DeleteSnapshotTargetRequest
+	(*TestSnapshotTargetResponse)(nil),    // 22: api.TestSnapshotTargetResponse
+	(*SnapshotSchedule)(nil),              // 23: api.SnapshotSchedule
+	(*ListSnapshotSchedulesResponse)(nil), // 24: api.ListSnapshotSchedulesResponse
+	(*DeleteSnapshotScheduleRequest)(nil), // 25: api.DeleteSnapshotScheduleRequest
+	(*SnapshotRun)(nil),                   // 26: api.SnapshotRun
+	(*ListSnapshotRunsRequest)(nil),       // 27: api.ListSnapshotRunsRequest
+	(*ListSnapshotRunsResponse)(nil),      // 28: api.ListSnapshotRunsResponse
+	(*durationpb.Duration)(nil),           // 29: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),         // 30: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                 // 31: google.protobuf.Empty
 }
 var file_api_pb_snapshots_proto_depIdxs = []int32{
-	20, // 0: api.SnapshotHook.timeout:type_name -> google.protobuf.Duration
+	29, // 0: api.SnapshotHook.timeout:type_name -> google.protobuf.Duration
 	0,  // 1: api.SnapshotRequest.consistency:type_name -> api.SnapshotConsistency
-	1,  // 2: api.SnapshotRequest.before:type_name -> api.SnapshotHook
-	1,  // 3: api.SnapshotRequest.after:type_name -> api.SnapshotHook
-	4,  // 4: api.SnapshotEvent.progress:type_name -> api.SnapshotProgress
-	5,  // 5: api.SnapshotEvent.result:type_name -> api.SnapshotManifest
-	21, // 6: api.SnapshotManifest.created:type_name -> google.protobuf.Timestamp
+	2,  // 2: api.SnapshotRequest.before:type_name -> api.SnapshotHook
+	2,  // 3: api.SnapshotRequest.after:type_name -> api.SnapshotHook
+	5,  // 4: api.SnapshotEvent.progress:type_name -> api.SnapshotProgress
+	6,  // 5: api.SnapshotEvent.result:type_name -> api.SnapshotManifest
+	30, // 6: api.SnapshotManifest.created:type_name -> google.protobuf.Timestamp
 	0,  // 7: api.SnapshotManifest.consistency:type_name -> api.SnapshotConsistency
-	7,  // 8: api.RestoreRequest.start:type_name -> api.RestoreStart
-	8,  // 9: api.RestoreStart.object:type_name -> api.SnapshotRef
-	10, // 10: api.RestoreEvent.progress:type_name -> api.RestoreProgress
-	11, // 11: api.RestoreEvent.result:type_name -> api.RestoreResult
-	5,  // 12: api.ListSnapshotsResponse.snapshots:type_name -> api.SnapshotManifest
-	8,  // 13: api.DeleteSnapshotRequest.snapshot:type_name -> api.SnapshotRef
-	17, // 14: api.SnapshotSettings.targets:type_name -> api.SnapshotTarget
-	18, // 15: api.SnapshotTarget.s3:type_name -> api.S3Target
-	2,  // 16: api.Snapshots.Snapshot:input_type -> api.SnapshotRequest
-	6,  // 17: api.Snapshots.Restore:input_type -> api.RestoreRequest
-	12, // 18: api.Snapshots.ListSnapshots:input_type -> api.ListSnapshotsRequest
-	14, // 19: api.Snapshots.DeleteSnapshot:input_type -> api.DeleteSnapshotRequest
-	22, // 20: api.Snapshots.GetSettings:input_type -> google.protobuf.Empty
-	16, // 21: api.Snapshots.SetPublicKey:input_type -> api.SetSnapshotPublicKeyRequest
-	17, // 22: api.Snapshots.PutTarget:input_type -> api.SnapshotTarget
-	19, // 23: api.Snapshots.DeleteTarget:input_type -> api.DeleteSnapshotTargetRequest
-	3,  // 24: api.Snapshots.Snapshot:output_type -> api.SnapshotEvent
-	9,  // 25: api.Snapshots.Restore:output_type -> api.RestoreEvent
-	13, // 26: api.Snapshots.ListSnapshots:output_type -> api.ListSnapshotsResponse
-	22, // 27: api.Snapshots.DeleteSnapshot:output_type -> google.protobuf.Empty
-	15, // 28: api.Snapshots.GetSettings:output_type -> api.SnapshotSettings
-	22, // 29: api.Snapshots.SetPublicKey:output_type -> google.protobuf.Empty
-	22, // 30: api.Snapshots.PutTarget:output_type -> google.protobuf.Empty
-	22, // 31: api.Snapshots.DeleteTarget:output_type -> google.protobuf.Empty
-	24, // [24:32] is the sub-list for method output_type
-	16, // [16:24] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	8,  // 8: api.RestoreRequest.start:type_name -> api.RestoreStart
+	9,  // 9: api.RestoreStart.object:type_name -> api.SnapshotRef
+	11, // 10: api.RestoreEvent.progress:type_name -> api.RestoreProgress
+	12, // 11: api.RestoreEvent.result:type_name -> api.RestoreResult
+	6,  // 12: api.ListSnapshotsResponse.snapshots:type_name -> api.SnapshotManifest
+	9,  // 13: api.DeleteSnapshotRequest.snapshot:type_name -> api.SnapshotRef
+	18, // 14: api.SnapshotSettings.targets:type_name -> api.SnapshotTarget
+	19, // 15: api.SnapshotTarget.s3:type_name -> api.S3Target
+	20, // 16: api.SnapshotTarget.sftp:type_name -> api.SFTPTarget
+	0,  // 17: api.SnapshotSchedule.consistency:type_name -> api.SnapshotConsistency
+	2,  // 18: api.SnapshotSchedule.before:type_name -> api.SnapshotHook
+	2,  // 19: api.SnapshotSchedule.after:type_name -> api.SnapshotHook
+	30, // 20: api.SnapshotSchedule.updated:type_name -> google.protobuf.Timestamp
+	30, // 21: api.SnapshotSchedule.next_runs:type_name -> google.protobuf.Timestamp
+	23, // 22: api.ListSnapshotSchedulesResponse.schedules:type_name -> api.SnapshotSchedule
+	0,  // 23: api.SnapshotRun.consistency:type_name -> api.SnapshotConsistency
+	30, // 24: api.SnapshotRun.due:type_name -> google.protobuf.Timestamp
+	30, // 25: api.SnapshotRun.started:type_name -> google.protobuf.Timestamp
+	30, // 26: api.SnapshotRun.finished:type_name -> google.protobuf.Timestamp
+	1,  // 27: api.SnapshotRun.status:type_name -> api.SnapshotRunStatus
+	26, // 28: api.ListSnapshotRunsResponse.runs:type_name -> api.SnapshotRun
+	3,  // 29: api.Snapshots.Snapshot:input_type -> api.SnapshotRequest
+	7,  // 30: api.Snapshots.Restore:input_type -> api.RestoreRequest
+	13, // 31: api.Snapshots.ListSnapshots:input_type -> api.ListSnapshotsRequest
+	15, // 32: api.Snapshots.DeleteSnapshot:input_type -> api.DeleteSnapshotRequest
+	31, // 33: api.Snapshots.GetSettings:input_type -> google.protobuf.Empty
+	17, // 34: api.Snapshots.SetPublicKey:input_type -> api.SetSnapshotPublicKeyRequest
+	18, // 35: api.Snapshots.PutTarget:input_type -> api.SnapshotTarget
+	21, // 36: api.Snapshots.DeleteTarget:input_type -> api.DeleteSnapshotTargetRequest
+	18, // 37: api.Snapshots.TestTarget:input_type -> api.SnapshotTarget
+	31, // 38: api.Snapshots.ListSchedules:input_type -> google.protobuf.Empty
+	23, // 39: api.Snapshots.PutSchedule:input_type -> api.SnapshotSchedule
+	25, // 40: api.Snapshots.DeleteSchedule:input_type -> api.DeleteSnapshotScheduleRequest
+	27, // 41: api.Snapshots.ListRuns:input_type -> api.ListSnapshotRunsRequest
+	4,  // 42: api.Snapshots.Snapshot:output_type -> api.SnapshotEvent
+	10, // 43: api.Snapshots.Restore:output_type -> api.RestoreEvent
+	14, // 44: api.Snapshots.ListSnapshots:output_type -> api.ListSnapshotsResponse
+	31, // 45: api.Snapshots.DeleteSnapshot:output_type -> google.protobuf.Empty
+	16, // 46: api.Snapshots.GetSettings:output_type -> api.SnapshotSettings
+	31, // 47: api.Snapshots.SetPublicKey:output_type -> google.protobuf.Empty
+	31, // 48: api.Snapshots.PutTarget:output_type -> google.protobuf.Empty
+	31, // 49: api.Snapshots.DeleteTarget:output_type -> google.protobuf.Empty
+	22, // 50: api.Snapshots.TestTarget:output_type -> api.TestSnapshotTargetResponse
+	24, // 51: api.Snapshots.ListSchedules:output_type -> api.ListSnapshotSchedulesResponse
+	23, // 52: api.Snapshots.PutSchedule:output_type -> api.SnapshotSchedule
+	31, // 53: api.Snapshots.DeleteSchedule:output_type -> google.protobuf.Empty
+	28, // 54: api.Snapshots.ListRuns:output_type -> api.ListSnapshotRunsResponse
+	42, // [42:55] is the sub-list for method output_type
+	29, // [29:42] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_snapshots_proto_init() }
@@ -1717,14 +2569,15 @@ func file_api_pb_snapshots_proto_init() {
 	}
 	file_api_pb_snapshots_proto_msgTypes[16].OneofWrappers = []any{
 		(*SnapshotTarget_S3)(nil),
+		(*SnapshotTarget_Sftp)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_snapshots_proto_rawDesc), len(file_api_pb_snapshots_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   19,
+			NumEnums:      2,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

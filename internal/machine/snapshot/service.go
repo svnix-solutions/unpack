@@ -26,10 +26,12 @@ import (
 	"github.com/docker/docker/errdefs"
 	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/version"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -55,27 +57,41 @@ type Server struct {
 	machineName func() string
 	now         func() time.Time
 	newStore    func(Target) (objectStore, error)
+	// testTarget connects to a target, and returns an SFTP server's host key.
+	testTarget func(context.Context, Target) (string, error)
+	// runs is the history of scheduled runs. Nil before NewServer's caller sets it, which tests may skip.
+	runs *RunsDB
+	// machines returns the cluster's machine names by ID, for schedules. Optional.
+	machines func(context.Context) (map[string]string, error)
 
 	// busy holds the volumes being snapshotted or restored: one at a time per volume.
 	busy sync.Map
 }
 
 // NewServer returns the Snapshots service. machineID and machineName are read for every snapshot, since a machine
-// gets them when it joins a cluster.
-func NewServer(d Docker, s SettingsStore, machineID, machineName func() string) *Server {
+// gets them when it joins a cluster. runs keeps the scheduled runs' history.
+func NewServer(d Docker, s SettingsStore, runs *RunsDB, machineID, machineName func() string) *Server {
 	return &Server{
+		runs:        runs,
 		docker:      d,
 		settings:    settings{s},
 		machineID:   machineID,
 		machineName: machineName,
 		now:         time.Now,
 		newStore: func(t Target) (objectStore, error) {
+			if t.SFTP != nil {
+				return newSFTPStore(t.SFTP)
+			}
 			return newS3Store(t.S3)
 		},
+		testTarget: testTarget,
 	}
 }
 
 func (s *Server) lock(vol string) (unlock func(), err error) {
+	if vol == "" {
+		return nil, status.Error(codes.InvalidArgument, "volume is required")
+	}
 	if _, busy := s.busy.LoadOrStore(vol, struct{}{}); busy {
 		return nil, status.Errorf(codes.FailedPrecondition,
 			"a snapshot or restore of volume %q is already running on this machine", vol)
@@ -109,20 +125,25 @@ func (e *eventSender[T]) Send(ev T) error {
 
 // Snapshot takes a snapshot of a volume on this machine.
 func (s *Server) Snapshot(req *pb.SnapshotRequest, stream pb.Snapshots_SnapshotServer) error {
-	ctx := stream.Context()
+	unlock, err := s.lock(req.Volume)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.snapshot(stream.Context(), req, stream.Send)
+}
+
+// snapshot takes a snapshot of a volume the caller has locked, sending its events with send. The last event is the
+// result, which is sent when the snapshot is saved even if containers didn't start again.
+func (s *Server) snapshot(ctx context.Context, req *pb.SnapshotRequest, send func(*pb.SnapshotEvent) error) error {
 	if req.Volume == "" {
 		return status.Error(codes.InvalidArgument, "volume is required")
 	}
 	if req.Consistency != pb.SnapshotConsistency_STOP && req.Consistency != pb.SnapshotConsistency_LIVE {
 		return status.Error(codes.InvalidArgument, "consistency must be STOP or LIVE")
 	}
-	unlock, err := s.lock(req.Volume)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
-	out := &eventSender[*pb.SnapshotEvent]{send: stream.Send}
+	out := &eventSender[*pb.SnapshotEvent]{send: send}
 	logf := func(msg string) {
 		slog.Info("Snapshot.", "volume", req.Volume, "msg", msg)
 		_ = out.Send(&pb.SnapshotEvent{Event: &pb.SnapshotEvent_Log{Log: msg}})
@@ -661,20 +682,261 @@ func (s *Server) SetPublicKey(ctx context.Context, req *pb.SetSnapshotPublicKeyR
 	return &emptypb.Empty{}, nil
 }
 
-// PutTarget adds or replaces a target.
+// PutTarget adds or replaces a target. An SFTP target without a host key gets the one the server shows now.
 func (s *Server) PutTarget(ctx context.Context, req *pb.SnapshotTarget) (*emptypb.Empty, error) {
-	if err := s.settings.putTarget(ctx, targetFromProto(req)); err != nil {
+	pin := func(ctx context.Context, c *SFTPConfig) (string, error) {
+		return s.testTarget(ctx, Target{Name: req.Name, SFTP: c})
+	}
+	if err := s.settings.putTarget(ctx, targetFromProto(req), pin); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	return &emptypb.Empty{}, nil
 }
 
-// DeleteTarget removes a target.
+// DeleteTarget removes a target, unless a schedule uses it.
 func (s *Server) DeleteTarget(ctx context.Context, req *pb.DeleteSnapshotTargetRequest) (*emptypb.Empty, error) {
+	schedules, err := s.settings.schedules(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	var using []string
+	for _, sc := range schedules {
+		if sc.Target == req.Name {
+			using = append(using, sc.Volume)
+		}
+	}
+	if len(using) > 0 {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"schedules of %s upload to target %q: remove them or change their target first",
+			strings.Join(slices.Compact(using), ", "), req.Name)
+	}
 	if err := s.settings.deleteTarget(ctx, req.Name); err != nil {
 		return nil, status.Error(codes.NotFound, err.Error())
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// TestTarget connects to a target without storing it. An empty secret is taken from the stored target of that name.
+func (s *Server) TestTarget(ctx context.Context, req *pb.SnapshotTarget) (*pb.TestSnapshotTargetResponse, error) {
+	t := targetFromProto(req)
+	if old, err := s.settings.target(ctx, t.Name); err == nil {
+		if t.S3 != nil && t.S3.SecretAccessKey == "" && old.S3 != nil {
+			t.S3.SecretAccessKey = old.S3.SecretAccessKey
+		}
+		if c := t.SFTP; c != nil && c.PrivateKey == "" && c.Password == "" && old.SFTP != nil {
+			c.PrivateKey, c.Password = old.SFTP.PrivateKey, old.SFTP.Password
+		}
+	}
+	if !targetName.MatchString(t.Name) {
+		// A name isn't needed to test, but validation wants one.
+		t.Name = "test"
+	}
+	if err := t.Validate(); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	key, err := s.testTarget(ctx, t)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	resp := &pb.TestSnapshotTargetResponse{HostKey: key}
+	if key != "" {
+		if k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key)); err == nil {
+			resp.HostKeyFingerprint = ssh.FingerprintSHA256(k)
+		}
+	}
+	return resp, nil
+}
+
+// testTarget connects to a target: an S3 bucket must exist, an SFTP directory must be writable.
+func testTarget(ctx context.Context, t Target) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if t.SFTP != nil {
+		return testSFTP(ctx, t.SFTP)
+	}
+	st, err := newS3Store(t.S3)
+	if err != nil {
+		return "", err
+	}
+	ok, err := st.c.BucketExists(ctx, st.bucket)
+	if err != nil {
+		return "", fmt.Errorf("S3 at %s: %w", t.S3.Endpoint, err)
+	}
+	if !ok {
+		return "", fmt.Errorf("bucket %q doesn't exist at %s", t.S3.Bucket, t.S3.Endpoint)
+	}
+	return "", nil
+}
+
+// ListSchedules lists every schedule in the cluster.
+func (s *Server) ListSchedules(ctx context.Context, _ *emptypb.Empty) (*pb.ListSnapshotSchedulesResponse, error) {
+	schedules, err := s.settings.schedules(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	names := s.machineNames(ctx)
+	resp := &pb.ListSnapshotSchedulesResponse{}
+	for _, sc := range schedules {
+		resp.Schedules = append(resp.Schedules, s.scheduleToProto(sc, names))
+	}
+	return resp, nil
+}
+
+// SetMachines tells the service how to list the cluster's machines, by ID with their names.
+func (s *Server) SetMachines(f func(context.Context) (map[string]string, error)) {
+	s.machines = f
+}
+
+func (s *Server) machineNames(ctx context.Context) map[string]string {
+	if s.machines == nil {
+		return nil
+	}
+	names, err := s.machines(ctx)
+	if err != nil {
+		slog.Warn("Can't list machines for snapshot schedules.", "err", err)
+	}
+	return names
+}
+
+// PutSchedule adds or replaces a schedule.
+func (s *Server) PutSchedule(ctx context.Context, req *pb.SnapshotSchedule) (*pb.SnapshotSchedule, error) {
+	sc, err := scheduleFromProto(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	names := s.machineNames(ctx)
+	if names != nil {
+		// The machine can be given by name instead of ID.
+		if sc.MachineID == "" && req.MachineName != "" {
+			for id, name := range names {
+				if name == req.MachineName || id == req.MachineName {
+					sc.MachineID = id
+				}
+			}
+			if sc.MachineID == "" {
+				return nil, status.Errorf(codes.NotFound, "no machine named %q", req.MachineName)
+			}
+		}
+		if _, ok := names[sc.MachineID]; sc.MachineID != "" && !ok {
+			return nil, status.Errorf(codes.NotFound, "no machine with ID %q", sc.MachineID)
+		}
+	}
+	if sc, err = s.settings.putSchedule(ctx, sc, s.now()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	return s.scheduleToProto(sc, names), nil
+}
+
+// DeleteSchedule removes a schedule.
+func (s *Server) DeleteSchedule(ctx context.Context, req *pb.DeleteSnapshotScheduleRequest) (*emptypb.Empty, error) {
+	if err := s.settings.deleteSchedule(ctx, req.Id); err != nil {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
+	return &emptypb.Empty{}, nil
+}
+
+// ListRuns lists this machine's scheduled runs, newest first.
+func (s *Server) ListRuns(ctx context.Context, req *pb.ListSnapshotRunsRequest) (*pb.ListSnapshotRunsResponse, error) {
+	if s.runs == nil {
+		return nil, status.Error(codes.Unavailable, "this machine keeps no run history")
+	}
+	limit := int(req.Limit)
+	switch {
+	case limit == 0:
+		limit = 50
+	case limit > 500:
+		limit = 500
+	}
+	runs, err := s.runs.list(ctx, req.Volume, req.ScheduleId, limit, req.Logs)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	resp := &pb.ListSnapshotRunsResponse{}
+	for _, r := range runs {
+		resp.Runs = append(resp.Runs, runToProto(r))
+	}
+	return resp, nil
+}
+
+func (s *Server) scheduleToProto(sc Schedule, names map[string]string) *pb.SnapshotSchedule {
+	p := &pb.SnapshotSchedule{
+		Id: sc.ID, Volume: sc.Volume, MachineId: sc.MachineID, Target: sc.Target, Cron: sc.Cron, TimeZone: sc.TimeZone,
+		Consistency: consistencyToProto(sc.Consistency), Updated: timestamppb.New(sc.Updated),
+		Before: hookToProto(sc.Before), After: hookToProto(sc.After),
+	}
+	p.MachineName = names[sc.MachineID]
+	if c, err := parseCron(sc.Cron, sc.TimeZone); err == nil {
+		for _, t := range c.nextRuns(s.now(), 5) {
+			p.NextRuns = append(p.NextRuns, timestamppb.New(t))
+		}
+	}
+	return p
+}
+
+func scheduleFromProto(p *pb.SnapshotSchedule) (Schedule, error) {
+	sc := Schedule{
+		ID: p.Id, Volume: p.Volume, MachineID: p.MachineId, Target: p.Target, Cron: strings.TrimSpace(p.Cron),
+		TimeZone: p.TimeZone, Before: hookFromProto(p.Before), After: hookFromProto(p.After),
+	}
+	switch p.Consistency {
+	case pb.SnapshotConsistency_STOP:
+		sc.Consistency = "stop"
+	case pb.SnapshotConsistency_LIVE:
+		sc.Consistency = "live"
+	default:
+		return Schedule{}, errors.New("consistency must be STOP or LIVE")
+	}
+	return sc, nil
+}
+
+func consistencyToProto(c string) pb.SnapshotConsistency {
+	if c == "live" {
+		return pb.SnapshotConsistency_LIVE
+	}
+	return pb.SnapshotConsistency_STOP
+}
+
+func hookToProto(h *Hook) *pb.SnapshotHook {
+	if h == nil {
+		return nil
+	}
+	p := &pb.SnapshotHook{Container: h.Container, Command: h.Command}
+	if h.Timeout > 0 {
+		p.Timeout = durationpb.New(h.Timeout)
+	}
+	return p
+}
+
+func hookFromProto(p *pb.SnapshotHook) *Hook {
+	if p == nil || (p.Container == "" && len(p.Command) == 0) {
+		return nil
+	}
+	return &Hook{Container: p.Container, Command: p.Command, Timeout: p.Timeout.AsDuration()}
+}
+
+func runToProto(r Run) *pb.SnapshotRun {
+	p := &pb.SnapshotRun{
+		Id: r.ID, ScheduleId: r.ScheduleID, Volume: r.Volume, Target: r.Target,
+		Consistency: consistencyToProto(r.Consistency), Due: timestamppb.New(r.Due), Started: timestamppb.New(r.Started),
+		Error: r.Error, CatchUp: r.CatchUp, Key: r.Key, Size: uint64(r.Size), VolumeBytes: uint64(r.VolumeBytes),
+		Log: r.Log,
+	}
+	if r.Finished != nil {
+		p.Finished = timestamppb.New(*r.Finished)
+	}
+	switch r.Status {
+	case runRunning:
+		p.Status = pb.SnapshotRunStatus_RUNNING
+	case runSucceeded:
+		p.Status = pb.SnapshotRunStatus_SUCCEEDED
+	case runFailed:
+		p.Status = pb.SnapshotRunStatus_FAILED
+	case runSkipped:
+		p.Status = pb.SnapshotRunStatus_SKIPPED
+	case runInterrupted:
+		p.Status = pb.SnapshotRunStatus_INTERRUPTED
+	}
+	return p
 }
 
 func targetToProto(t Target, withSecret bool) *pb.SnapshotTarget {
@@ -689,6 +951,16 @@ func targetToProto(t Target, withSecret bool) *pb.SnapshotTarget {
 		}
 		p.Kind = &pb.SnapshotTarget_S3{S3: s3}
 	}
+	if c := t.SFTP; c != nil {
+		sf := &pb.SFTPTarget{
+			Host: c.Host, Port: uint32(c.Port), User: c.User, Path: c.Path, HostKey: c.HostKey,
+			HasSecret: c.PrivateKey != "" || c.Password != "",
+		}
+		if withSecret {
+			sf.PrivateKey, sf.Password = c.PrivateKey, c.Password
+		}
+		p.Kind = &pb.SnapshotTarget_Sftp{Sftp: sf}
+	}
 	return p
 }
 
@@ -698,6 +970,15 @@ func targetFromProto(p *pb.SnapshotTarget) Target {
 		t.S3 = &S3Config{
 			Endpoint: s3.Endpoint, Region: s3.Region, Bucket: s3.Bucket, Prefix: s3.Prefix,
 			AccessKeyID: s3.AccessKeyId, SecretAccessKey: s3.SecretAccessKey, Insecure: s3.Insecure,
+		}
+	}
+	if sf := p.GetSftp(); sf != nil {
+		t.SFTP = &SFTPConfig{
+			Host: strings.TrimSpace(sf.Host), Port: int(sf.Port), User: sf.User, Path: strings.TrimSpace(sf.Path),
+			PrivateKey: strings.TrimSpace(sf.PrivateKey), Password: sf.Password, HostKey: strings.TrimSpace(sf.HostKey),
+		}
+		if t.SFTP.PrivateKey != "" {
+			t.SFTP.PrivateKey += "\n"
 		}
 	}
 	return t

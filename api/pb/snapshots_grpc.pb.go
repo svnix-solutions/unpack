@@ -28,6 +28,11 @@ const (
 	Snapshots_SetPublicKey_FullMethodName   = "/api.Snapshots/SetPublicKey"
 	Snapshots_PutTarget_FullMethodName      = "/api.Snapshots/PutTarget"
 	Snapshots_DeleteTarget_FullMethodName   = "/api.Snapshots/DeleteTarget"
+	Snapshots_TestTarget_FullMethodName     = "/api.Snapshots/TestTarget"
+	Snapshots_ListSchedules_FullMethodName  = "/api.Snapshots/ListSchedules"
+	Snapshots_PutSchedule_FullMethodName    = "/api.Snapshots/PutSchedule"
+	Snapshots_DeleteSchedule_FullMethodName = "/api.Snapshots/DeleteSchedule"
+	Snapshots_ListRuns_FullMethodName       = "/api.Snapshots/ListRuns"
 )
 
 // SnapshotsClient is the client API for Snapshots service.
@@ -36,10 +41,14 @@ const (
 //
 // Snapshots copies local Docker volumes to files and back. The machine that holds a volume takes its snapshots: a tar
 // of the volume, compressed with zstd and encrypted with age to the cluster's public key, streamed in one pass. It goes
-// to a target (S3-compatible storage) or back to the caller. Machines only ever hold the public key; a restore brings
+// to a target (S3-compatible storage or an SFTP server) or back to the caller. Machines only ever hold the public key; a restore brings
 // the private key with it.
 //
-// Snapshot and Restore go to the machine that holds (or will hold) the volume. The other calls work on any machine.
+// Schedules take snapshots without a caller: each machine runs the schedules of its own volumes, and keeps their runs in
+// its local database.
+//
+// Snapshot, Restore and ListRuns go to the machine that holds (or will hold) the volume. The other calls work on any
+// machine.
 type SnapshotsClient interface {
 	// Snapshot takes a snapshot of a volume on this machine. It streams progress, and the snapshot's bytes when it
 	// isn't sent to a target. The last event is the result.
@@ -59,6 +68,17 @@ type SnapshotsClient interface {
 	PutTarget(ctx context.Context, in *SnapshotTarget, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// DeleteTarget removes a target. Snapshots already on it stay there.
 	DeleteTarget(ctx context.Context, in *DeleteSnapshotTargetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// TestTarget connects to a target without storing it. For S3 it checks the bucket; for SFTP it checks the path can
+	// be written, and returns the server's host key for pinning.
+	TestTarget(ctx context.Context, in *SnapshotTarget, opts ...grpc.CallOption) (*TestSnapshotTargetResponse, error)
+	// ListSchedules lists every schedule in the cluster, with their next runs.
+	ListSchedules(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSnapshotSchedulesResponse, error)
+	// PutSchedule adds a schedule, or replaces the one with the same ID. It returns the stored schedule.
+	PutSchedule(ctx context.Context, in *SnapshotSchedule, opts ...grpc.CallOption) (*SnapshotSchedule, error)
+	// DeleteSchedule removes a schedule. Its runs stay in the machine's history until they age out.
+	DeleteSchedule(ctx context.Context, in *DeleteSnapshotScheduleRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// ListRuns lists this machine's scheduled runs, newest first.
+	ListRuns(ctx context.Context, in *ListSnapshotRunsRequest, opts ...grpc.CallOption) (*ListSnapshotRunsResponse, error)
 }
 
 type snapshotsClient struct {
@@ -161,16 +181,70 @@ func (c *snapshotsClient) DeleteTarget(ctx context.Context, in *DeleteSnapshotTa
 	return out, nil
 }
 
+func (c *snapshotsClient) TestTarget(ctx context.Context, in *SnapshotTarget, opts ...grpc.CallOption) (*TestSnapshotTargetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TestSnapshotTargetResponse)
+	err := c.cc.Invoke(ctx, Snapshots_TestTarget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *snapshotsClient) ListSchedules(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSnapshotSchedulesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSnapshotSchedulesResponse)
+	err := c.cc.Invoke(ctx, Snapshots_ListSchedules_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *snapshotsClient) PutSchedule(ctx context.Context, in *SnapshotSchedule, opts ...grpc.CallOption) (*SnapshotSchedule, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SnapshotSchedule)
+	err := c.cc.Invoke(ctx, Snapshots_PutSchedule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *snapshotsClient) DeleteSchedule(ctx context.Context, in *DeleteSnapshotScheduleRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Snapshots_DeleteSchedule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *snapshotsClient) ListRuns(ctx context.Context, in *ListSnapshotRunsRequest, opts ...grpc.CallOption) (*ListSnapshotRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSnapshotRunsResponse)
+	err := c.cc.Invoke(ctx, Snapshots_ListRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SnapshotsServer is the server API for Snapshots service.
 // All implementations must embed UnimplementedSnapshotsServer
 // for forward compatibility.
 //
 // Snapshots copies local Docker volumes to files and back. The machine that holds a volume takes its snapshots: a tar
 // of the volume, compressed with zstd and encrypted with age to the cluster's public key, streamed in one pass. It goes
-// to a target (S3-compatible storage) or back to the caller. Machines only ever hold the public key; a restore brings
+// to a target (S3-compatible storage or an SFTP server) or back to the caller. Machines only ever hold the public key; a restore brings
 // the private key with it.
 //
-// Snapshot and Restore go to the machine that holds (or will hold) the volume. The other calls work on any machine.
+// Schedules take snapshots without a caller: each machine runs the schedules of its own volumes, and keeps their runs in
+// its local database.
+//
+// Snapshot, Restore and ListRuns go to the machine that holds (or will hold) the volume. The other calls work on any
+// machine.
 type SnapshotsServer interface {
 	// Snapshot takes a snapshot of a volume on this machine. It streams progress, and the snapshot's bytes when it
 	// isn't sent to a target. The last event is the result.
@@ -190,6 +264,17 @@ type SnapshotsServer interface {
 	PutTarget(context.Context, *SnapshotTarget) (*emptypb.Empty, error)
 	// DeleteTarget removes a target. Snapshots already on it stay there.
 	DeleteTarget(context.Context, *DeleteSnapshotTargetRequest) (*emptypb.Empty, error)
+	// TestTarget connects to a target without storing it. For S3 it checks the bucket; for SFTP it checks the path can
+	// be written, and returns the server's host key for pinning.
+	TestTarget(context.Context, *SnapshotTarget) (*TestSnapshotTargetResponse, error)
+	// ListSchedules lists every schedule in the cluster, with their next runs.
+	ListSchedules(context.Context, *emptypb.Empty) (*ListSnapshotSchedulesResponse, error)
+	// PutSchedule adds a schedule, or replaces the one with the same ID. It returns the stored schedule.
+	PutSchedule(context.Context, *SnapshotSchedule) (*SnapshotSchedule, error)
+	// DeleteSchedule removes a schedule. Its runs stay in the machine's history until they age out.
+	DeleteSchedule(context.Context, *DeleteSnapshotScheduleRequest) (*emptypb.Empty, error)
+	// ListRuns lists this machine's scheduled runs, newest first.
+	ListRuns(context.Context, *ListSnapshotRunsRequest) (*ListSnapshotRunsResponse, error)
 	mustEmbedUnimplementedSnapshotsServer()
 }
 
@@ -223,6 +308,21 @@ func (UnimplementedSnapshotsServer) PutTarget(context.Context, *SnapshotTarget) 
 }
 func (UnimplementedSnapshotsServer) DeleteTarget(context.Context, *DeleteSnapshotTargetRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteTarget not implemented")
+}
+func (UnimplementedSnapshotsServer) TestTarget(context.Context, *SnapshotTarget) (*TestSnapshotTargetResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TestTarget not implemented")
+}
+func (UnimplementedSnapshotsServer) ListSchedules(context.Context, *emptypb.Empty) (*ListSnapshotSchedulesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListSchedules not implemented")
+}
+func (UnimplementedSnapshotsServer) PutSchedule(context.Context, *SnapshotSchedule) (*SnapshotSchedule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PutSchedule not implemented")
+}
+func (UnimplementedSnapshotsServer) DeleteSchedule(context.Context, *DeleteSnapshotScheduleRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteSchedule not implemented")
+}
+func (UnimplementedSnapshotsServer) ListRuns(context.Context, *ListSnapshotRunsRequest) (*ListSnapshotRunsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListRuns not implemented")
 }
 func (UnimplementedSnapshotsServer) mustEmbedUnimplementedSnapshotsServer() {}
 func (UnimplementedSnapshotsServer) testEmbeddedByValue()                   {}
@@ -371,6 +471,96 @@ func _Snapshots_DeleteTarget_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Snapshots_TestTarget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotTarget)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SnapshotsServer).TestTarget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Snapshots_TestTarget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SnapshotsServer).TestTarget(ctx, req.(*SnapshotTarget))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Snapshots_ListSchedules_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SnapshotsServer).ListSchedules(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Snapshots_ListSchedules_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SnapshotsServer).ListSchedules(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Snapshots_PutSchedule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotSchedule)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SnapshotsServer).PutSchedule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Snapshots_PutSchedule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SnapshotsServer).PutSchedule(ctx, req.(*SnapshotSchedule))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Snapshots_DeleteSchedule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSnapshotScheduleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SnapshotsServer).DeleteSchedule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Snapshots_DeleteSchedule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SnapshotsServer).DeleteSchedule(ctx, req.(*DeleteSnapshotScheduleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Snapshots_ListRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSnapshotRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SnapshotsServer).ListRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Snapshots_ListRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SnapshotsServer).ListRuns(ctx, req.(*ListSnapshotRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Snapshots_ServiceDesc is the grpc.ServiceDesc for Snapshots service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -401,6 +591,26 @@ var Snapshots_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteTarget",
 			Handler:    _Snapshots_DeleteTarget_Handler,
+		},
+		{
+			MethodName: "TestTarget",
+			Handler:    _Snapshots_TestTarget_Handler,
+		},
+		{
+			MethodName: "ListSchedules",
+			Handler:    _Snapshots_ListSchedules_Handler,
+		},
+		{
+			MethodName: "PutSchedule",
+			Handler:    _Snapshots_PutSchedule_Handler,
+		},
+		{
+			MethodName: "DeleteSchedule",
+			Handler:    _Snapshots_DeleteSchedule_Handler,
+		},
+		{
+			MethodName: "ListRuns",
+			Handler:    _Snapshots_ListRuns_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

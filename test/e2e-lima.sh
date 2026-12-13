@@ -4,7 +4,8 @@
 # Creates fresh VMs unpack-edge, unpack-node1 and unpack-node2 (deleting any old ones with those names), then:
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
-# snapshots a volume to S3 (RustFS) and restores it, and checks the registry lockdown, join keys and shutdown.
+# snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
+# and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -189,6 +190,67 @@ check "download, then restore by hand with age, zstd and tar" sh_ $EDGE_VM 'rm -
 check "upload a file to restore" quiet sh_ $EDGE_VM 'unpack snapshot restore snapup -m node-1 -i /tmp/snap.age \
   --identity /tmp/snapkey.txt'
 check "no temporary volumes are left" sh_ "$NODE1_VM" '! sudo docker volume ls -q | grep -q -- -restore-'
+
+echo "== 6e. SFTP targets and snapshot schedules"
+# An SFTP server on unpack-node1 (linuxserver/openssh-server, built for amd64 and arm64; the user's home is /config). Schedules run every minute: node-1 takes
+# snapvol to SFTP, smoke-1 takes snapcopy to S3. Takes about 8 minutes, for the minutes to pass.
+sh_ "$NODE1_VM" 'sudo docker rm -f e2e-sftp >/dev/null 2>&1
+  sudo docker run -d --name e2e-sftp -p 2222:2222 -e USER_NAME=e2e -e USER_PASSWORD=e2e-sftp-pass -e PASSWORD_ACCESS=true \
+    lscr.io/linuxserver/openssh-server:latest >/dev/null && sleep 8' \
+  >"$S/sftp.log" 2>&1
+check "add an SFTP target: it connects and pins the host key" sh_ $EDGE_VM "SFTP_PASSWORD=e2e-sftp-pass unpack snapshot \
+  target add-sftp box --host $NODE1 --port 2222 --user e2e --path upload/unpack 2>&1 | grep -q 'pinned: SHA256:'"
+check "a wrong password isn't saved" sh_ $EDGE_VM "! SFTP_PASSWORD=wrong unpack snapshot target add-sftp bad --host $NODE1 \
+  --port 2222 --user e2e >/dev/null 2>&1 && ! unpack snapshot target ls | grep -q '^ *bad '"
+check "snapshot to SFTP" quiet sh_ $EDGE_VM 'unpack snapshot create snapvol --target box --mode live'
+sftp_key=$(sh_ $EDGE_VM 'unpack snapshot ls --target box snapvol 2>/dev/null' | awk '/snapvol/ {print $NF; exit}')
+check "the SFTP snapshot is listed ($sftp_key)" test -n "$sftp_key"
+check "the file is on the SFTP server, with no partial file" sh_ "$NODE1_VM" "sudo docker exec e2e-sftp sh -c \
+  'ls /config/upload/unpack/node-1/snapvol/ | grep -q tar.zst.age.json && ! ls -R /config/upload | grep -q part'"
+check "restore from SFTP into a new volume" quiet sh_ $EDGE_VM "unpack snapshot restore snapsftp -m smoke-1 --target box \
+  --key $sftp_key --identity /tmp/snapkey.txt"
+check "the SFTP copy has the data" sh_ $EDGE_VM 'test "$(sudo tail -1 $(sudo docker volume inspect snapsftp \
+  -f "{{.Mountpoint}}")/numbers)" = 100000'
+
+runs_of() { sh_ $EDGE_VM "unpack snapshot runs $1 -n 50 2>/dev/null"; }
+check "add a schedule to SFTP on node-1" quiet sh_ $EDGE_VM "unpack snapshot schedule add snapvol --target box \
+  --cron '* * * * *' --tz Europe/Berlin --mode live --before 'snapper: sync'"
+check "add a schedule to S3 on smoke-1" quiet sh_ $EDGE_VM "unpack snapshot schedule add snapcopy --target s3 \
+  --cron '* * * * *' --mode stop"
+check "a schedule with a bad cron is refused" sh_ $EDGE_VM "! unpack snapshot schedule add snapvol --target box \
+  --cron 'every day' >/dev/null 2>&1"
+check "schedules list their next run" sh_ $EDGE_VM 'test "$(unpack snapshot schedule ls | grep -c "Europe/Berlin\|UTC")" = 2'
+check "a target a schedule uses can't be removed" sh_ $EDGE_VM '! unpack snapshot target rm box 2>/dev/null'
+sleep 130
+runs_of snapvol >"$S/runs-1.txt"
+runs_of snapcopy >"$S/runs-2.txt"
+check "node-1 ran its schedule to SFTP" grep -q 'succeeded .*snapvol .*node-1 .*box' "$S/runs-1.txt"
+check "smoke-1 ran its schedule to S3" grep -q 'succeeded .*snapcopy .*smoke-1 .*s3' "$S/runs-2.txt"
+check "the scheduled snapshots are on the targets" sh_ $EDGE_VM 'test "$(unpack snapshot ls --target box snapvol |
+  grep -c snapvol)" -ge 2 && unpack snapshot ls --target s3 snapcopy | grep -q snapcopy'
+check "a run's log shows the before command" sh_ $EDGE_VM 'unpack snapshot runs snapvol -n 1 --logs | grep -q "Running in snapper"'
+
+# A second schedule of the same volume, due at the same minutes: one of the two is skipped each minute.
+id3=$(sh_ $EDGE_VM "unpack snapshot schedule add snapvol --target s3 --cron '* * * * *' --mode live" | awk '/saved/ {print $2}')
+sleep 70
+check "an overlapping run is skipped and recorded" sh_ $EDGE_VM 'unpack snapshot runs snapvol -n 5 | grep -q "skipped .*already running"'
+check "remove a schedule" quiet sh_ $EDGE_VM "unpack snapshot schedule rm $id3"
+
+# node-1 is down for three minutes: the missed runs make one catch-up run when it's back.
+sh_ "$NODE1_VM" 'sudo systemctl stop unpack'
+down_at=$(date +%s)
+sleep 180
+sh_ "$NODE1_VM" 'sudo systemctl reset-failed unpack 2>/dev/null
+  sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd >/dev/null'
+sleep 40
+runs_of snapvol >"$S/runs-3.txt"
+check "after the downtime, one catch-up run" test "$(grep -c 'catch-up' "$S/runs-3.txt")" = 1
+check "the catch-up run succeeded" grep -q 'succeeded .*catch-up' "$S/runs-3.txt"
+check "the run history survived the restart" test "$(grep -c 'succeeded' "$S/runs-3.txt")" -ge 3
+echo "node-1 was down $(( $(date +%s) - down_at - 40 ))s" >>"$S/snapshot.log"
+sh_ $EDGE_VM 'for id in $(unpack snapshot schedule ls | awk "NR>1 {print \$1}"); do unpack snapshot schedule rm $id; done' \
+  >/dev/null 2>&1
+check "with no schedules left, the target can be removed" quiet sh_ $EDGE_VM 'unpack snapshot target rm box'
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

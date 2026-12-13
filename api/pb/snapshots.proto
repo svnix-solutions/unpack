@@ -10,10 +10,14 @@ import "google/protobuf/timestamp.proto";
 
 // Snapshots copies local Docker volumes to files and back. The machine that holds a volume takes its snapshots: a tar
 // of the volume, compressed with zstd and encrypted with age to the cluster's public key, streamed in one pass. It goes
-// to a target (S3-compatible storage) or back to the caller. Machines only ever hold the public key; a restore brings
+// to a target (S3-compatible storage or an SFTP server) or back to the caller. Machines only ever hold the public key; a restore brings
 // the private key with it.
 //
-// Snapshot and Restore go to the machine that holds (or will hold) the volume. The other calls work on any machine.
+// Schedules take snapshots without a caller: each machine runs the schedules of its own volumes, and keeps their runs in
+// its local database.
+//
+// Snapshot, Restore and ListRuns go to the machine that holds (or will hold) the volume. The other calls work on any
+// machine.
 service Snapshots {
   // Snapshot takes a snapshot of a volume on this machine. It streams progress, and the snapshot's bytes when it
   // isn't sent to a target. The last event is the result.
@@ -34,6 +38,18 @@ service Snapshots {
   rpc PutTarget(SnapshotTarget) returns (google.protobuf.Empty);
   // DeleteTarget removes a target. Snapshots already on it stay there.
   rpc DeleteTarget(DeleteSnapshotTargetRequest) returns (google.protobuf.Empty);
+  // TestTarget connects to a target without storing it. For S3 it checks the bucket; for SFTP it checks the path can
+  // be written, and returns the server's host key for pinning.
+  rpc TestTarget(SnapshotTarget) returns (TestSnapshotTargetResponse);
+
+  // ListSchedules lists every schedule in the cluster, with their next runs.
+  rpc ListSchedules(google.protobuf.Empty) returns (ListSnapshotSchedulesResponse);
+  // PutSchedule adds a schedule, or replaces the one with the same ID. It returns the stored schedule.
+  rpc PutSchedule(SnapshotSchedule) returns (SnapshotSchedule);
+  // DeleteSchedule removes a schedule. Its runs stay in the machine's history until they age out.
+  rpc DeleteSchedule(DeleteSnapshotScheduleRequest) returns (google.protobuf.Empty);
+  // ListRuns lists this machine's scheduled runs, newest first.
+  rpc ListRuns(ListSnapshotRunsRequest) returns (ListSnapshotRunsResponse);
 }
 
 // SnapshotConsistency is how a snapshot keeps the volume's contents consistent while it's copied.
@@ -197,6 +213,7 @@ message SnapshotTarget {
   string name = 1;
   oneof kind {
     S3Target s3 = 2;
+    SFTPTarget sftp = 3;
   }
 }
 
@@ -216,6 +233,114 @@ message S3Target {
   bool insecure = 8;
 }
 
+// SFTPTarget is a directory on an SFTP server.
+message SFTPTarget {
+  string host = 1;
+  // 22 when not set.
+  uint32 port = 2;
+  string user = 3;
+  // Directory for every file, such as /backups/unpack. Relative paths start at the user's login directory. Optional.
+  string path = 4;
+  // Write-only, like the secrets below: an unencrypted private key in OpenSSH or PEM format.
+  string private_key = 5;
+  // Write-only. Used when there's no private key.
+  string password = 6;
+  // Set by GetSettings when a private key or password is stored.
+  bool has_secret = 7;
+  // The server's host key, in authorized_keys format. Connections fail if the server shows another. When PutTarget
+  // gets none, it keeps the stored one for the same host and port, or connects and pins the key the server shows.
+  string host_key = 8;
+}
+
 message DeleteSnapshotTargetRequest {
   string name = 1;
+}
+
+message TestSnapshotTargetResponse {
+  // SFTP only: the server's host key in authorized_keys format, and its SHA256 fingerprint.
+  string host_key = 1;
+  string host_key_fingerprint = 2;
+}
+
+// SnapshotSchedule takes snapshots of a volume to a target at the times its cron expression gives. The volume's
+// machine runs it, so it keeps running when no client is connected. A volume can have several schedules; only one
+// snapshot of it runs at a time, and a run due while another is going is skipped and recorded.
+message SnapshotSchedule {
+  // Empty in PutSchedule for a new schedule.
+  string id = 1;
+  string volume = 2;
+  // The machine that holds the volume.
+  string machine_id = 3;
+  // Set by the server from the machine ID.
+  string machine_name = 4;
+  string target = 5;
+  // Five fields (minute, hour, day of month, month, day of week), or @hourly, @daily, @weekly or @monthly.
+  string cron = 6;
+  // IANA time zone the cron expression is in, such as Europe/Berlin. UTC when empty.
+  string time_zone = 7;
+  SnapshotConsistency consistency = 8;
+  SnapshotHook before = 9;
+  SnapshotHook after = 10;
+  // When it was last added or changed. Times before it are never due, so a change doesn't run at once.
+  google.protobuf.Timestamp updated = 11;
+  // The next five times it's due. Read-only.
+  repeated google.protobuf.Timestamp next_runs = 12;
+}
+
+message ListSnapshotSchedulesResponse {
+  repeated SnapshotSchedule schedules = 1;
+}
+
+message DeleteSnapshotScheduleRequest {
+  string id = 1;
+}
+
+enum SnapshotRunStatus {
+  SNAPSHOT_RUN_STATUS_UNSPECIFIED = 0;
+  RUNNING = 1;
+  SUCCEEDED = 2;
+  FAILED = 3;
+  // Not run: another snapshot or restore of the volume was going.
+  SKIPPED = 4;
+  // unpackd stopped during the run.
+  INTERRUPTED = 5;
+}
+
+// SnapshotRun is a scheduled snapshot that ran, or was skipped.
+message SnapshotRun {
+  int64 id = 1;
+  string schedule_id = 2;
+  string volume = 3;
+  string target = 4;
+  SnapshotConsistency consistency = 5;
+  // When it was due. A catch-up run is due earlier than it started.
+  google.protobuf.Timestamp due = 6;
+  google.protobuf.Timestamp started = 7;
+  google.protobuf.Timestamp finished = 8;
+  SnapshotRunStatus status = 9;
+  // Why it failed or was skipped, or the after hook's error when it succeeded.
+  string error = 10;
+  // Ran after the machine was down or unpackd was stopped when it was due. Missed runs make one catch-up run.
+  bool catch_up = 11;
+  // The snapshot's key on the target, its size and the bytes of files, when it succeeded.
+  string key = 12;
+  uint64 size = 13;
+  uint64 volume_bytes = 14;
+  // The run's log, when asked for. At most 64 KiB, the end kept.
+  string log = 15;
+}
+
+message ListSnapshotRunsRequest {
+  // Only this volume's runs. Optional.
+  string volume = 1;
+  // Only this schedule's runs. Optional.
+  string schedule_id = 2;
+  // At most this many, 50 when not set, 500 at most.
+  uint32 limit = 3;
+  // Include each run's log.
+  bool logs = 4;
+}
+
+message ListSnapshotRunsResponse {
+  repeated SnapshotRun runs = 1;
 }
