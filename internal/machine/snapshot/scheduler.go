@@ -93,9 +93,12 @@ func (s *Server) checkSchedule(ctx context.Context, sc Schedule, goAsync func(fu
 	unlock, lockErr := s.lock(sc.Volume)
 	if lockErr != nil {
 		run.Status, run.Error, run.Finished = runSkipped, status.Convert(lockErr).Message(), &now
-		_, err = s.runs.start(ctx, run, now)
+		if _, err = s.runs.start(ctx, run, now); err != nil {
+			return err
+		}
 		slog.Info("Skipped a scheduled snapshot.", "schedule", sc.ID, "volume", sc.Volume, "reason", run.Error)
-		return err
+		s.alertIfSkippedTwice(ctx, sc, run.Error)
+		return nil
 	}
 	// Recording that it ran comes first, so a crash during the snapshot doesn't run it again on restart.
 	if run.ID, err = s.runs.start(ctx, run, now); err != nil {
@@ -162,4 +165,24 @@ func (s *Server) runScheduled(ctx context.Context, sc Schedule, run Run) {
 	}
 	slog.Info("Scheduled snapshot finished.", "schedule", sc.ID, "volume", sc.Volume, "status", run.Status,
 		"error", run.Error)
+	if run.Status == runFailed && s.alerts != nil {
+		s.alerts.SnapshotFailed(rctx, sc.Volume, s.machineName(), fmt.Sprintf(
+			"Scheduled snapshot of volume %s on %s to %s failed: %s", sc.Volume, s.machineName(), sc.Target, run.Error))
+	}
+}
+
+// alertIfSkippedTwice raises an alert when a schedule's last two runs were both skipped: a volume busy every time
+// its schedule comes round won't get snapshots.
+func (s *Server) alertIfSkippedTwice(ctx context.Context, sc Schedule, reason string) {
+	if s.alerts == nil {
+		return
+	}
+	// Only the second skip in a row alerts, not every one after it.
+	runs, err := s.runs.list(ctx, "", sc.ID, 3, false)
+	if err != nil || len(runs) < 2 || runs[0].Status != runSkipped || runs[1].Status != runSkipped ||
+		(len(runs) == 3 && runs[2].Status == runSkipped) {
+		return
+	}
+	s.alerts.SnapshotFailed(ctx, sc.Volume, s.machineName(), fmt.Sprintf(
+		"Scheduled snapshot of volume %s on %s was skipped twice in a row: %s", sc.Volume, s.machineName(), reason))
 }

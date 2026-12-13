@@ -5,7 +5,7 @@
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
 # snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
-# and checks the registry lockdown, join keys and shutdown.
+# sends alerts to a webhook and by email, and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -191,7 +191,30 @@ check "upload a file to restore" quiet sh_ $EDGE_VM 'unpack snapshot restore sna
   --identity /tmp/snapkey.txt'
 check "no temporary volumes are left" sh_ "$NODE1_VM" '! sudo docker volume ls -q | grep -q -- -restore-'
 
-echo "== 6e. SFTP targets and snapshot schedules"
+echo "== 6e. Alert channels"
+# A webhook receiver and Mailpit (an SMTP server with an API) on unpack-node1 get the alerts from here on. Step 6f
+# stops node-1's unpackd for three minutes, which the machine_down rule reports; step 6g checks the rest.
+HOOK_SECRET=e2e-hook-secret
+sh_ "$NODE1_VM" "sudo docker rm -f e2e-hook e2e-mail >/dev/null 2>&1
+  sudo docker run -d --name e2e-hook -p 8099:8099 -v /tmp/unpack/test/alert_receiver.py:/r.py:ro python:3.13-alpine \
+    python3 -u /r.py 8099 $HOOK_SECRET >/dev/null &&
+  sudo docker run -d --name e2e-mail -p 1025:1025 -p 8025:8025 axllent/mailpit:latest >/dev/null && sleep 5" \
+  >"$S/alert-setup.log" 2>&1
+hook_lines() { sh_ "$NODE1_VM" 'sudo docker logs e2e-hook 2>/dev/null'; }
+# hook_count PATTERN counts the notifications whose JSON line matches PATTERN.
+hook_count() { hook_lines | grep -c "$1"; }
+mail_count() { sh_ "$NODE1_VM" 'curl -fsS http://127.0.0.1:8025/api/v1/messages' | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages_count"])'; }
+check "add a webhook channel: its test arrives, signed" sh_ $EDGE_VM "unpack alert channel add-webhook hook \
+  --url http://$NODE1:8099/ --secret $HOOK_SECRET" >>"$S/alert-setup.log" 2>&1
+check "the test notification arrived, signed" test "$(hook_count '"event": "test".*"signed": true')" = 1
+check "add an email channel: its test arrives" sh_ $EDGE_VM "unpack alert channel add-email mail --host $NODE1 \
+  --port 1025 --security none --from 'Unpack <unpack@e2e.test>' --to ops@e2e.test" >>"$S/alert-setup.log" 2>&1
+check "the test email arrived" test "$(mail_count)" = 1
+check "a channel that can't be reached isn't saved" sh_ $EDGE_VM "! unpack alert channel add-webhook nowhere \
+  --url http://$NODE1:9/ >/dev/null 2>&1 && ! unpack alert channel ls | grep -q nowhere"
+check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 10'
+
+echo "== 6f. SFTP targets and snapshot schedules"
 # An SFTP server on unpack-node1 (linuxserver/openssh-server, built for amd64 and arm64; the user's home is /config). Schedules run every minute: node-1 takes
 # snapvol to SFTP, smoke-1 takes snapcopy to S3. Takes about 8 minutes, for the minutes to pass.
 sh_ "$NODE1_VM" 'sudo docker rm -f e2e-sftp >/dev/null 2>&1
@@ -251,6 +274,56 @@ echo "node-1 was down $(( $(date +%s) - down_at - 40 ))s" >>"$S/snapshot.log"
 sh_ $EDGE_VM 'for id in $(unpack snapshot schedule ls | awk "NR>1 {print \$1}"); do unpack snapshot schedule rm $id; done' \
   >/dev/null 2>&1
 check "with no schedules left, the target can be removed" quiet sh_ $EDGE_VM 'unpack snapshot target rm box'
+
+echo "== 6g. Alerts"
+hook_lines >"$S/hook-1.txt"
+check "node-1 down: one machine_down alert, sent by another machine" test "$(grep -c '"event": "firing", "rule": "machine_down".*"machine": "node-1"' "$S/hook-1.txt")" = 1
+check "node-1 back: one resolved machine_down" test "$(grep -c '"event": "resolved", "rule": "machine_down".*"machine": "node-1"' "$S/hook-1.txt")" = 1
+
+# Every machine's root filesystem is over 1%: a disk warning from each machine, then resolved when the limit is back.
+check "lower the disk limits" quiet sh_ $EDGE_VM 'unpack alert rules set disk warning=1 critical=99'
+sleep 40
+check "a disk alert from each of the 3 machines" test "$(hook_count '"event": "firing", "rule": "disk"')" -ge 3
+check "raise the disk limits again" quiet sh_ $EDGE_VM 'unpack alert rules set disk warning=85 critical=95'
+sleep 40
+check "each disk alert resolved once" test "$(hook_count '"event": "resolved", "rule": "disk"')" = \
+  "$(hook_count '"event": "firing", "rule": "disk"')"
+
+# Three problems at once: a container that keeps exiting, a stopped service with 30-second rules, and a snapshot
+# schedule whose before command fails.
+check "run a service that keeps exiting" quiet sh_ $EDGE_VM "unpack run -n crashy busybox:1.37 -- sh -c 'sleep 12; exit 1'"
+check "run a service, with its own 30-second rules" quiet sh_ $EDGE_VM 'unpack run -n alerty traefik/whoami &&
+  unpack alert override service alerty container_down for=30s && unpack alert override service alerty service_degraded for=30s'
+check "the override is listed" sh_ $EDGE_VM 'unpack alert override ls | grep -q "service alerty .*container_down"'
+check "stop it" quiet sh_ $EDGE_VM 'unpack service stop alerty'
+fail_id=$(sh_ $EDGE_VM "unpack snapshot schedule add snapvol --target s3 --cron '* * * * *' --mode live \
+  --before 'snapper: false'" | awk '/saved/ {print $2}')
+sleep 100
+hook_lines >"$S/hook-2.txt"
+check "crashy: a restart_loop alert" grep -q '"event": "firing", "rule": "restart_loop".*"service": "crashy"' "$S/hook-2.txt"
+check "alerty: a container_down alert" grep -q '"event": "firing", "rule": "container_down".*"service": "alerty"' "$S/hook-2.txt"
+check "alerty: service_degraded, critical with none running" \
+  grep -q '"event": "firing", "rule": "service_degraded", "id": "service_degraded:alerty", "severity": "critical"' "$S/hook-2.txt"
+check "the failed scheduled snapshot: an event" grep -q '"event": "firing", "rule": "snapshot_failed"' "$S/hook-2.txt"
+check "emails were sent too" test "$(mail_count)" -ge 5
+check "every webhook body is signed" test "$(grep -c '"signed": false' "$S/hook-2.txt")" = 0
+
+sh_ $EDGE_VM "unpack snapshot schedule rm $fail_id; unpack service rm crashy; unpack service start alerty" \
+  >>"$S/alert-setup.log" 2>&1
+sleep 45
+hook_lines >"$S/hook-3.txt"
+check "alerty running again: container_down resolved" \
+  grep -q '"event": "resolved", "rule": "container_down".*"service": "alerty"' "$S/hook-3.txt"
+check "alerty running again: service_degraded resolved" \
+  grep -q '"event": "resolved", "rule": "service_degraded".*"service": "alerty"' "$S/hook-3.txt"
+check "crashy removed: its restart_loop resolved" grep -q '"event": "resolved", "rule": "restart_loop".*"service": "crashy"' "$S/hook-3.txt"
+check "no alert fired twice" test -z "$(grep '"event": "firing"' "$S/hook-3.txt" | grep -v '"rule": "snapshot_failed"' |
+  python3 -c 'import json,sys,collections; c=collections.Counter(json.loads(l)["id"] for l in sys.stdin); print(" ".join(k for k,v in c.items() if v>1))')"
+sh_ $EDGE_VM 'unpack alert ls' >"$S/alert-ls.txt" 2>&1
+check "alert ls shows them, with their deliveries" grep -q 'resolved .*hook sent, mail sent' "$S/alert-ls.txt"
+sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty container_down clear
+  unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail' \
+  >>"$S/alert-setup.log" 2>&1
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

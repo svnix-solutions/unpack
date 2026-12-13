@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -228,4 +229,45 @@ func TestRunsAreTrimmed(t *testing.T) {
 	runs, err := db.list(ctx, "", "aaaaaaaaaaaa", 500, false)
 	require.NoError(t, err)
 	assert.Len(t, runs, keepRuns)
+}
+
+type fakeAlerts struct{ summaries []string }
+
+func (f *fakeAlerts) SnapshotFailed(_ context.Context, _, _, summary string) {
+	f.summaries = append(f.summaries, summary)
+}
+
+func TestFailedAndRepeatedlySkippedRunsAlert(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alerts := &fakeAlerts{}
+	e.srv.SetAlerts(alerts)
+	e.docker.addVolume(t, "pgdata", map[string]string{"a.txt": "hello"})
+	e.clock.set(time.Date(2026, 12, 13, 10, 0, 30, 0, time.UTC))
+	_, err := e.client.PutSchedule(ctx, &pb.SnapshotSchedule{
+		Volume: "pgdata", MachineId: "m1-id", Target: "s3", Cron: "0 * * * *", Consistency: pb.SnapshotConsistency_LIVE,
+	})
+	require.NoError(t, err)
+
+	// Skipped three times in a row: one alert, at the second.
+	unlock, err := e.srv.lock("pgdata")
+	require.NoError(t, err)
+	for h := 11; h <= 13; h++ {
+		e.clock.set(time.Date(2026, 12, 13, h, 0, 1, 0, time.UTC))
+		e.check(t)
+		if h == 11 {
+			assert.Empty(t, alerts.summaries, "one skip doesn't alert")
+		}
+	}
+	unlock()
+	require.Len(t, alerts.summaries, 1)
+	assert.Contains(t, alerts.summaries[0], "Scheduled snapshot of volume pgdata on node1 was skipped twice in a row")
+
+	// A run that fails alerts.
+	e.bucket.putErr = errors.New("bucket is full")
+	e.clock.set(time.Date(2026, 12, 13, 14, 0, 1, 0, time.UTC))
+	e.check(t)
+	require.Len(t, alerts.summaries, 2)
+	assert.Contains(t, alerts.summaries[1], "Scheduled snapshot of volume pgdata on node1 to s3 failed:")
+	assert.Contains(t, alerts.summaries[1], "bucket is full")
 }
