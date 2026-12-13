@@ -1,0 +1,19 @@
+{
+  "username": "Unpack",
+  "embeds": [
+    {
+      "title": "[prod] Critical: Disk / on node-1 is 96% full (limit 95%)",
+      "color": 14427686,
+      "fields": [
+        { "name": "Cluster", "value": "prod", "inline": true },
+        { "name": "Severity", "value": "critical", "inline": true },
+        { "name": "Machine", "value": "node-1", "inline": true },
+        { "name": "Filesystem", "value": "/", "inline": true },
+        { "name": "Started", "value": "2026-12-13T10:00:00Z", "inline": true },
+        { "name": "Alert", "value": "disk:m1:/", "inline": true }
+      ],
+      "timestamp": "2026-12-13T10:00:00Z"
+    }
+  ],
+  "allowed_mentions": { "parse": [] }
+}

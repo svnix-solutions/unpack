@@ -73,6 +73,9 @@ unpack alert channel add-slack ops --url https://hooks.slack.com/services/...
 unpack alert channel add-webhook pager --url https://example.com/hooks/unpack --secret "$SECRET" --critical-only
 unpack alert channel add-email oncall --host smtp.example.com --user unpack --password "$PASSWORD" \
   --from unpack@example.com --to oncall@example.com
+unpack alert channel add-discord dev --url https://discord.com/api/webhooks/...
+unpack alert channel add-teams ops-teams --url https://....logic.azure.com/workflows/...
+unpack alert channel add-telegram phone --token "$BOT_TOKEN" --chat -1001234567890 --critical-only
 unpack alert channel ls
 unpack alert channel test ops
 unpack alert channel rm ops
@@ -113,6 +116,27 @@ Slack gets a message through an incoming webhook: the headline in bold, and the 
 Email goes through an SMTP server as plain text, with the headline as the subject. `--security` is `starttls` (the
 default, on port 587), `tls` (port 465) or `none`. Use `none` only for a server on the same trusted network.
 
+### Discord
+
+Discord gets an embed through a channel's webhook (the channel's settings › Integrations › Webhooks): the headline
+as the title, its edge coloured by severity, and the alert's details as fields. Mentions are turned off, so an
+alert's text can't ping anyone.
+
+### Teams
+
+Teams gets an Adaptive Card through a workflow (Workflows › "Post to a channel when a webhook request is received"):
+the headline, coloured by severity, and the alert's details as a fact set. The old Office 365 connectors aren't
+supported, since Microsoft is retiring them.
+
+### Telegram
+
+Telegram gets a message from a bot: make one with @BotFather and add it to the group or channel. `--chat` is the
+chat's numeric ID (negative for groups) or `@channelname` for a public channel. The message is the headline in bold
+and the details below it. `--api-url` points at a self-hosted Bot API server in place of `api.telegram.org`.
+
+An error from a channel is stored on the alert without its URL or token, since the URLs of Slack, Discord and Teams
+webhooks and a bot's token work as passwords.
+
 ## Delivery
 
 The machine that owns an alert sends its notifications: the machine the alert is about, or for the cluster-wide
@@ -137,4 +161,4 @@ Alerts are kept in the cluster store for 30 days after they end, with the result
   machine can send.
 - **Duplicates are rare but possible:** while two machines disagree for a moment about which one is up, both may send
   a cluster-wide alert.
-- **Slack, email and webhooks only** for now.
+- **These six channel types only.** Anything else that takes a webhook can use the JSON webhook.

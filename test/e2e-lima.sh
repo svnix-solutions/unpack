@@ -192,17 +192,23 @@ check "upload a file to restore" quiet sh_ $EDGE_VM 'unpack snapshot restore sna
 check "no temporary volumes are left" sh_ "$NODE1_VM" '! sudo docker volume ls -q | grep -q -- -restore-'
 
 echo "== 6e. Alert channels"
-# A webhook receiver and Mailpit (an SMTP server with an API) on unpack-node1 get the alerts from here on. Step 6f
+# A webhook receiver, Mailpit (an SMTP server with an API) and a receiver standing in for Discord, Teams and Telegram,
+# all on unpack-node1, get the alerts from here on. Telegram gets critical alerts only. Step 6f
 # stops node-1's unpackd for three minutes, which the machine_down rule reports; step 6g checks the rest.
 HOOK_SECRET=e2e-hook-secret
-sh_ "$NODE1_VM" "sudo docker rm -f e2e-hook e2e-mail >/dev/null 2>&1
+sh_ "$NODE1_VM" "sudo docker rm -f e2e-hook e2e-mail e2e-chat >/dev/null 2>&1
   sudo docker run -d --name e2e-hook -p 8099:8099 -v /tmp/unpack/test/alert_receiver.py:/r.py:ro python:3.13-alpine \
     python3 -u /r.py 8099 $HOOK_SECRET >/dev/null &&
+  sudo docker run -d --name e2e-chat -p 8096:8096 -v /tmp/unpack/test/chat_receiver.py:/r.py:ro python:3.13-alpine \
+    python3 -u /r.py 8096 >/dev/null &&
   sudo docker run -d --name e2e-mail -p 1025:1025 -p 8025:8025 axllent/mailpit:latest >/dev/null && sleep 5" \
   >"$S/alert-setup.log" 2>&1
 hook_lines() { sh_ "$NODE1_VM" 'sudo docker logs e2e-hook 2>/dev/null'; }
 # hook_count PATTERN counts the notifications whose JSON line matches PATTERN.
 hook_count() { hook_lines | grep -c "$1"; }
+chat_lines() { sh_ "$NODE1_VM" 'sudo docker logs e2e-chat 2>/dev/null'; }
+# chat_count KIND PATTERN counts the notifications to KIND whose JSON line matches PATTERN.
+chat_count() { chat_lines | grep "\"kind\": \"$1\"" | grep -c "$2"; }
 mail_count() { sh_ "$NODE1_VM" 'curl -fsS http://127.0.0.1:8025/api/v1/messages' | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages_count"])'; }
 check "add a webhook channel: its test arrives, signed" sh_ $EDGE_VM "unpack alert channel add-webhook hook \
   --url http://$NODE1:8099/ --secret $HOOK_SECRET" >>"$S/alert-setup.log" 2>&1
@@ -210,6 +216,18 @@ check "the test notification arrived, signed" test "$(hook_count '"event": "test
 check "add an email channel: its test arrives" sh_ $EDGE_VM "unpack alert channel add-email mail --host $NODE1 \
   --port 1025 --security none --from 'Unpack <unpack@e2e.test>' --to ops@e2e.test" >>"$S/alert-setup.log" 2>&1
 check "the test email arrived" test "$(mail_count)" = 1
+TG_TOKEN=123456:e2e-bot-token
+check "add a Discord channel: its test arrives" sh_ $EDGE_VM "unpack alert channel add-discord discord \
+  --url http://$NODE1:8096/api/webhooks/1/e2e" >>"$S/alert-setup.log" 2>&1
+check "add a Teams channel: its test arrives" sh_ $EDGE_VM "unpack alert channel add-teams teams \
+  --url 'http://$NODE1:8096/teams/invoke?sig=e2e'" >>"$S/alert-setup.log" 2>&1
+check "add a Telegram channel, critical only: its test arrives" sh_ $EDGE_VM "unpack alert channel add-telegram \
+  telegram --token $TG_TOKEN --chat -1001234567890 --api-url http://$NODE1:8096 --critical-only" >>"$S/alert-setup.log" 2>&1
+check "the three tests arrived, each in its service's format" test "$(chat_lines | grep -c '"valid": true, "text": "Test notification')" = 3
+sh_ $EDGE_VM "unpack alert channel add-telegram nochat --token $TG_TOKEN --chat -1 --api-url http://$NODE1:8096" \
+  >"$S/alert-nochat.txt" 2>&1
+check "a Telegram chat that doesn't exist: Telegram's error, without the token" sh -c "grep -q 'chat not found' \
+  '$S/alert-nochat.txt' && ! grep -q '$TG_TOKEN' '$S/alert-nochat.txt'"
 check "a channel that can't be reached isn't saved" sh_ $EDGE_VM "! unpack alert channel add-webhook nowhere \
   --url http://$NODE1:9/ >/dev/null 2>&1 && ! unpack alert channel ls | grep -q nowhere"
 check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 10'
@@ -320,9 +338,19 @@ check "crashy removed: its restart_loop resolved" grep -q '"event": "resolved", 
 check "no alert fired twice" test -z "$(grep '"event": "firing"' "$S/hook-3.txt" | grep -v '"rule": "snapshot_failed"' |
   python3 -c 'import json,sys,collections; c=collections.Counter(json.loads(l)["id"] for l in sys.stdin); print(" ".join(k for k,v in c.items() if v>1))')"
 sh_ $EDGE_VM 'unpack alert ls' >"$S/alert-ls.txt" 2>&1
-check "alert ls shows them, with their deliveries" grep -q 'resolved .*hook sent, mail sent' "$S/alert-ls.txt"
+check "alert ls shows them, with their deliveries" sh -c "grep 'resolved ' '$S/alert-ls.txt' | grep 'hook sent' |
+  grep 'mail sent' | grep 'discord sent' | grep -q 'teams sent'"
+chat_lines >"$S/chat.txt"
+check "every Discord, Teams and Telegram body had its service's format" test "$(grep -c '"valid": false' "$S/chat.txt")" = 0
+for kind in discord teams; do
+  check "$kind: the alerts fired and resolved, as on the webhook" test "$(chat_count $kind '"text": "Resolved: ')" -ge \
+    "$(grep -c '"event": "resolved"' "$S/hook-3.txt")"
+done
+check "telegram: critical alerts only" sh -c "test \"\$(grep '\"kind\": \"telegram\"' '$S/chat.txt' | grep -c 'Warning: ')\" = 0 &&
+  grep '\"kind\": \"telegram\"' '$S/chat.txt' | grep -q 'Critical: '"
 sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty container_down clear
-  unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail' \
+  unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail
+  unpack alert channel rm discord; unpack alert channel rm teams; unpack alert channel rm telegram' \
   >>"$S/alert-setup.log" 2>&1
 
 echo "== 7. Security"

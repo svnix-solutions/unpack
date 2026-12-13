@@ -15,7 +15,7 @@ every machine runs the same daemon, and you deploy with Docker Compose files.
 | [Security](security.md) | know what is protected, what isn't, and how to harden a cluster |
 | [Metrics](metrics.md) | know what resource usage each machine collects and keeps, and how to read it |
 | [Volume snapshots](snapshots.md) | snapshot volumes to S3 or a file, encrypted, and restore them |
-| [Alerts](alerts.md) | get notified by webhook, Slack or email when machines, containers or snapshots go wrong |
+| [Alerts](alerts.md) | get notified by webhook, Slack, email, Discord, Teams or Telegram when machines, containers or snapshots go wrong |
 | [Operations](operations.md) | ports, files, logs, upgrades and troubleshooting |
 | [Development](development.md) | build, test locally on VMs, CI and releases |
 
