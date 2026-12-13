@@ -30,6 +30,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/grpcshutdown"
 	"github.com/svnix-solutions/unpack/internal/grpcversion"
 	"github.com/svnix-solutions/unpack/internal/journal"
+	"github.com/svnix-solutions/unpack/internal/machine/alert"
 	apiproxy "github.com/svnix-solutions/unpack/internal/machine/api/proxy"
 	"github.com/svnix-solutions/unpack/internal/machine/build"
 	"github.com/svnix-solutions/unpack/internal/machine/caddyconfig"
@@ -221,6 +222,8 @@ type Machine struct {
 	stats *stats.Service
 	// snapshots serves the Snapshots API and runs this machine's snapshot schedules.
 	snapshots *snapshot.Server
+	// alerts serves the Alerts API, checks the alert rules and sends notifications.
+	alerts *alert.Server
 
 	// mu protects the Machine from concurrent reads and writes.
 	mu sync.RWMutex
@@ -385,6 +388,14 @@ func NewMachine(config *Config) (*Machine, error) {
 	})
 	m.snapshots = snapshotServer
 
+	alertStore, err := corroStore.Keyspace(alert.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for alerts: %w", err)
+	}
+	m.alerts = alert.NewServer(alertStore, alertCluster{cluster: c, store: corroStore}, m.stats.Latest,
+		func() string { return m.state.ID })
+	snapshotServer.SetAlerts(m.alerts)
+
 	machineAPIServer := grpc.NewServer(grpc.StreamInterceptor(streamCanceller.Interceptor))
 	pb.RegisterMachineServer(machineAPIServer, m)
 	pb.RegisterClusterServer(machineAPIServer, c)
@@ -395,6 +406,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
 	pb.RegisterMetricsServer(machineAPIServer, m.stats)
 	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
+	pb.RegisterAlertsServer(machineAPIServer, m.alerts)
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
@@ -549,6 +561,10 @@ func (m *Machine) Run(ctx context.Context) error {
 	// Run this machine's snapshot schedules. Until the machine is in a cluster, it has none.
 	errGroup.Go(func() error {
 		return m.snapshots.RunSchedules(ctx)
+	})
+	// Check the alert rules and send notifications. Until the machine is in a cluster, it does nothing.
+	errGroup.Go(func() error {
+		return m.alerts.Run(ctx)
 	})
 
 	// Signal that the machine is ready.

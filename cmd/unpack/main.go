@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/svnix-solutions/unpack/cmd/unpack/alert"
 	"github.com/svnix-solutions/unpack/cmd/unpack/caddy"
 	cmdcontext "github.com/svnix-solutions/unpack/cmd/unpack/context"
 	"github.com/svnix-solutions/unpack/cmd/unpack/dns"
@@ -156,6 +157,7 @@ func main() {
 		service.NewStartCommand("service"),
 		service.NewStopCommand("service"),
 		snapshot.NewRootCommand(),
+		alert.NewRootCommand(),
 		NewVersionCommand(),
 		volume.NewRootCommand(),
 		wg.NewRootCommand(),

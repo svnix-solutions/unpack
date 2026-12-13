@@ -63,6 +63,8 @@ type Server struct {
 	runs *RunsDB
 	// machines returns the cluster's machine names by ID, for schedules. Optional.
 	machines func(context.Context) (map[string]string, error)
+	// alerts is told about scheduled snapshots that fail or are skipped. Optional.
+	alerts Alerter
 
 	// busy holds the volumes being snapshotted or restored: one at a time per volume.
 	busy sync.Map
@@ -87,6 +89,14 @@ func NewServer(d Docker, s SettingsStore, runs *RunsDB, machineID, machineName f
 		testTarget: testTarget,
 	}
 }
+
+// Alerter is told about scheduled snapshots that go wrong.
+type Alerter interface {
+	SnapshotFailed(ctx context.Context, volume, machineName, summary string)
+}
+
+// SetAlerts sets who is told about scheduled snapshots that fail, or are skipped twice in a row.
+func (s *Server) SetAlerts(a Alerter) { s.alerts = a }
 
 func (s *Server) lock(vol string) (unlock func(), err error) {
 	if vol == "" {

@@ -1,0 +1,255 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Alerts watches the cluster and sends notifications when something goes wrong. The machines check the rules
+// themselves, so alerts keep coming with no client connected:
+//   - each machine checks its own CPU, memory, disks, containers and scheduled snapshots;
+//   - the up machine with the lowest ID checks the cluster-wide rules: machines down and services degraded.
+//
+// An alert sends one notification when it starts and one when it ends. Events, such as a failed deploy, only start.
+// Rules, overrides, channels and the alerts themselves are kept in the cluster store, so every call works on any
+// machine.
+service Alerts {
+  // GetSettings returns the rules, with their defaults filled in.
+  rpc GetSettings(google.protobuf.Empty) returns (AlertSettings);
+  // SetSettings replaces the rules. It returns them as stored.
+  rpc SetSettings(AlertSettings) returns (AlertSettings);
+
+  // ListOverrides lists the per-machine and per-service overrides.
+  rpc ListOverrides(google.protobuf.Empty) returns (AlertOverrides);
+  // SetMachineOverride sets a machine's own limits. An override with no rules removes it.
+  rpc SetMachineOverride(MachineAlertOverride) returns (MachineAlertOverride);
+  // SetServiceOverride sets a service's own rules. An override with no rules removes it.
+  rpc SetServiceOverride(ServiceAlertOverride) returns (ServiceAlertOverride);
+
+  // ListChannels lists the channels, with their secrets.
+  rpc ListChannels(google.protobuf.Empty) returns (ListAlertChannelsResponse);
+  // PutChannel adds a channel or replaces the one with the same name.
+  rpc PutChannel(AlertChannel) returns (AlertChannel);
+  // RemoveChannel removes a channel. Alerts already sent through it keep their delivery records.
+  rpc RemoveChannel(RemoveAlertChannelRequest) returns (google.protobuf.Empty);
+  // TestChannel sends a test notification from this machine, without storing the channel.
+  rpc TestChannel(AlertChannel) returns (google.protobuf.Empty);
+
+  // ListAlerts lists the alerts: firing ones first, then the others, newest first.
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+  // RaiseAlert records an event that happened outside the cluster's machines, such as a failed deploy or build, and
+  // sends it through the channels like any other alert.
+  rpc RaiseAlert(RaiseAlertRequest) returns (Alert);
+}
+
+enum AlertSeverity {
+  ALERT_SEVERITY_UNSPECIFIED = 0;
+  ALERT_WARNING = 1;
+  ALERT_CRITICAL = 2;
+}
+
+// AlertRule is a rule that fires when its condition holds for a while.
+message AlertRule {
+  bool enabled = 1;
+  // How long the condition has to hold before the alert fires. Unused by the event rules.
+  int64 for_seconds = 2;
+}
+
+// AlertThreshold is a rule that fires when a value stays over a limit.
+message AlertThreshold {
+  bool enabled = 1;
+  // The limit, from 1 to 100.
+  double percent = 2;
+  int64 for_seconds = 3;
+}
+
+// DiskAlertRule fires when a filesystem is fuller than a limit: a warning, then critical over the second limit.
+message DiskAlertRule {
+  bool enabled = 1;
+  double warning_percent = 2;
+  double critical_percent = 3;
+}
+
+// RestartLoopRule fires when a container restarts several times within a window.
+message RestartLoopRule {
+  bool enabled = 1;
+  int32 restarts = 2;
+  int64 window_seconds = 3;
+}
+
+// AlertSettings are the cluster's rules.
+message AlertSettings {
+  // Name of the cluster, shown in notifications. Optional.
+  string cluster_name = 1;
+  AlertRule machine_down = 2;
+  AlertThreshold cpu = 3;
+  AlertThreshold memory = 4;
+  DiskAlertRule disk = 5;
+  RestartLoopRule restart_loop = 6;
+  // A container that isn't running, or whose health check fails.
+  AlertRule container_down = 7;
+  // A service with fewer running containers than it has.
+  AlertRule service_degraded = 8;
+  // A scheduled snapshot that fails, or is skipped twice in a row.
+  AlertRule snapshot_failed = 9;
+  AlertRule deploy_failed = 10;
+  AlertRule build_failed = 11;
+}
+
+// MachineAlertOverride replaces the cluster's limits for one machine. A rule that isn't set uses the cluster's.
+message MachineAlertOverride {
+  // Machine name or ID. Returned as both.
+  string machine = 1;
+  string machine_id = 2;
+  string machine_name = 3;
+  AlertThreshold cpu = 4;
+  AlertThreshold memory = 5;
+  DiskAlertRule disk = 6;
+}
+
+// ServiceAlertOverride replaces the cluster's container and service rules for one service. A rule that isn't set uses
+// the cluster's; a rule with enabled false turns it off for this service.
+message ServiceAlertOverride {
+  string service = 1;
+  RestartLoopRule restart_loop = 2;
+  AlertRule container_down = 3;
+  AlertRule service_degraded = 4;
+}
+
+message AlertOverrides {
+  repeated MachineAlertOverride machines = 1;
+  repeated ServiceAlertOverride services = 2;
+}
+
+// WebhookChannel posts JSON to a URL. With a secret, the body is signed with HMAC-SHA256 in the X-Unpack-Signature
+// header, as "sha256=" and the hex digest.
+message WebhookChannel {
+  string url = 1;
+  string secret = 2;
+}
+
+// SlackChannel posts to a Slack incoming webhook.
+message SlackChannel {
+  string url = 1;
+}
+
+// EmailChannel sends plain-text email through an SMTP server.
+message EmailChannel {
+  enum Security {
+    // STARTTLS after connecting. The default, usually on port 587.
+    EMAIL_STARTTLS = 0;
+    // TLS from the start, usually on port 465.
+    EMAIL_TLS = 1;
+    // No encryption. Only for a server on the same network.
+    EMAIL_PLAIN = 2;
+  }
+  string host = 1;
+  // 587 when not set, or 465 with TLS.
+  int32 port = 2;
+  Security security = 3;
+  // Optional: the server's login.
+  string username = 4;
+  string password = 5;
+  string from = 6;
+  repeated string to = 7;
+}
+
+// AlertChannel is where notifications go.
+message AlertChannel {
+  // Letters, digits, '-' and '_'.
+  string name = 1;
+  // Only alerts at least this severe go to the channel. Unspecified sends them all.
+  AlertSeverity min_severity = 2;
+  oneof config {
+    WebhookChannel webhook = 3;
+    SlackChannel slack = 4;
+    EmailChannel email = 5;
+  }
+}
+
+message ListAlertChannelsResponse {
+  repeated AlertChannel channels = 1;
+}
+
+message RemoveAlertChannelRequest {
+  string name = 1;
+}
+
+// AlertNotification is one message about an alert to one channel.
+message AlertNotification {
+  enum Kind {
+    NOTIFY_UNSPECIFIED = 0;
+    // The alert started, or an event happened.
+    NOTIFY_FIRING = 1;
+    // A firing alert became critical.
+    NOTIFY_ESCALATED = 2;
+    NOTIFY_RESOLVED = 3;
+  }
+  enum Status {
+    DELIVERY_PENDING = 0;
+    DELIVERY_SENT = 1;
+    // Given up after retrying for an hour, or the channel was removed.
+    DELIVERY_FAILED = 2;
+  }
+  string channel = 1;
+  Kind kind = 2;
+  Status status = 3;
+  int32 attempts = 4;
+  // The last attempt's error.
+  string error = 5;
+  // When it was sent, or given up.
+  google.protobuf.Timestamp at = 6;
+  google.protobuf.Timestamp created = 7;
+  // When a pending notification is tried next.
+  google.protobuf.Timestamp next_attempt = 8;
+}
+
+message Alert {
+  enum State {
+    ALERT_STATE_UNSPECIFIED = 0;
+    ALERT_FIRING = 1;
+    ALERT_RESOLVED = 2;
+    // Something that happened, such as a failed deploy. It has nothing to resolve.
+    ALERT_EVENT = 3;
+  }
+  // The rule and its subject, such as "disk:<machine ID>:/". Events add a unique suffix.
+  string id = 1;
+  // machine_down, cpu, memory, disk, restart_loop, container_down, service_degraded, snapshot_failed, deploy_failed or
+  // build_failed.
+  string rule = 2;
+  AlertSeverity severity = 3;
+  State state = 4;
+  // What's wrong, in a sentence.
+  string summary = 5;
+  string machine_id = 6;
+  string machine_name = 7;
+  string service = 8;
+  string container = 9;
+  string filesystem = 10;
+  google.protobuf.Timestamp started = 11;
+  google.protobuf.Timestamp resolved = 12;
+  repeated AlertNotification notifications = 13;
+  // The machine that sends its notifications.
+  string owner_machine_id = 14;
+}
+
+message ListAlertsRequest {
+  bool firing_only = 1;
+  // At most this many, 200 when not set.
+  int32 limit = 2;
+}
+
+message ListAlertsResponse {
+  repeated Alert alerts = 1;
+}
+
+message RaiseAlertRequest {
+  // deploy_failed or build_failed.
+  string rule = 1;
+  string summary = 2;
+  // Optional: the service, and the machine name or ID, the event is about.
+  string service = 3;
+  string machine = 4;
+}

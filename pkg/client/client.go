@@ -34,6 +34,7 @@ type Client struct {
 	build     pb.BuildClient
 	metrics   pb.MetricsClient
 	snapshots pb.SnapshotsClient
+	alerts    pb.AlertsClient
 	leases    distlockgrpc.LeaseClient
 }
 
@@ -66,6 +67,7 @@ func New(ctx context.Context, connector Connector) (*Client, error) {
 	c.build = pb.NewBuildClient(c.conn)
 	c.metrics = pb.NewMetricsClient(c.conn)
 	c.snapshots = pb.NewSnapshotsClient(c.conn)
+	c.alerts = pb.NewAlertsClient(c.conn)
 	c.Caddy = &CaddyClient{
 		Storage: pb.NewCaddyStorageClient(c.conn),
 		grpc:    pb.NewCaddyClient(c.conn),

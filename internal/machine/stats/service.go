@@ -128,6 +128,13 @@ func (s *Service) refreshRetention(ctx context.Context) {
 	s.mu.Unlock()
 }
 
+// Latest returns the latest sample, if there's one yet.
+func (s *Service) Latest() (Snapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.last, !s.last.Time.IsZero()
+}
+
 // Retention returns the retention the machine applies.
 func (s *Service) Retention() Retention {
 	s.mu.RLock()
