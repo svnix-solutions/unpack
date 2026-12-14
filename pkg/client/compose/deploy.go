@@ -208,6 +208,16 @@ func (d *Deployment) Run(ctx context.Context) error {
 	return plan.Execute(ctx, d.Client)
 }
 
+// MissingSecretError is returned when a service uses a cluster secret that isn't stored.
+type MissingSecretError struct {
+	Service, Secret string
+}
+
+func (e *MissingSecretError) Error() string {
+	return fmt.Sprintf("service '%s' uses secret '%s', which isn't stored in the cluster: "+
+		"create it with 'unpack secret set %s'", e.Service, e.Secret, e.Secret)
+}
+
 // recordSecretRevisions records in each spec the current revisions of the cluster secrets its containers use, so
 // containers deployed with an older value are recreated. It fails if a secret doesn't exist.
 func (d *Deployment) recordSecretRevisions(ctx context.Context, specs []api.ServiceSpec) error {
@@ -235,8 +245,7 @@ func (d *Deployment) recordSecretRevisions(ctx context.Context, specs []api.Serv
 		for _, name := range names {
 			rev, ok := revisions[name]
 			if !ok {
-				return fmt.Errorf("service '%s' uses secret '%s', which isn't stored in the cluster: "+
-					"create it with 'unpack secret set %s'", specs[i].Name, name, name)
+				return &MissingSecretError{Service: specs[i].Name, Secret: name}
 			}
 			refs = append(refs, api.SecretRef{Name: name, Revision: rev})
 		}

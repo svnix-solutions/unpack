@@ -130,3 +130,37 @@ secrets:
 	assert.Equal(t, map[string]string{"DB_PASSWORD": "db"}, spec.Container.SecretEnv)
 	assert.Len(t, spec.Container.SecretMounts, 1)
 }
+
+// revisionsClient is a Client that only knows the cluster secrets' revisions.
+type revisionsClient struct {
+	Client
+	revisions map[string]string
+}
+
+func (c revisionsClient) SecretRevisions(context.Context) (map[string]string, error) { return c.revisions, nil }
+
+func TestRecordSecretRevisions(t *testing.T) {
+	specs := func() []api.ServiceSpec {
+		return []api.ServiceSpec{
+			{Name: "web", Container: api.ContainerSpec{Image: "nginx", SecretEnv: map[string]string{"A": "db"},
+				SecretMounts: []api.SecretMount{{Secret: "tls"}}}},
+			{Name: "plain", Container: api.ContainerSpec{Image: "nginx"}},
+		}
+	}
+
+	d := &Deployment{Client: revisionsClient{revisions: map[string]string{"db": "r1", "tls": "r2", "other": "r3"}}}
+	got := specs()
+	require.NoError(t, d.recordSecretRevisions(context.Background(), got))
+	assert.Equal(t, []api.SecretRef{{Name: "db", Revision: "r1"}, {Name: "tls", Revision: "r2"}}, got[0].Container.Secrets)
+	assert.Nil(t, got[1].Container.Secrets)
+
+	d = &Deployment{Client: revisionsClient{revisions: map[string]string{"db": "r1"}}}
+	err := d.recordSecretRevisions(context.Background(), specs())
+	var missing *MissingSecretError
+	require.ErrorAs(t, err, &missing)
+	assert.Equal(t, MissingSecretError{Service: "web", Secret: "tls"}, *missing)
+
+	// Specs without cluster secrets don't need the client to read them.
+	d = &Deployment{}
+	require.NoError(t, d.recordSecretRevisions(context.Background(), specs()[1:]))
+}
