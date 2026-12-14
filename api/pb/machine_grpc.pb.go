@@ -24,6 +24,7 @@ const (
 	Machine_InitCluster_FullMethodName             = "/api.Machine/InitCluster"
 	Machine_JoinCluster_FullMethodName             = "/api.Machine/JoinCluster"
 	Machine_Token_FullMethodName                   = "/api.Machine/Token"
+	Machine_ClusterKey_FullMethodName              = "/api.Machine/ClusterKey"
 	Machine_Inspect_FullMethodName                 = "/api.Machine/Inspect"
 	Machine_InspectMachine_FullMethodName          = "/api.Machine/InspectMachine"
 	Machine_WaitForStoreVersion_FullMethodName     = "/api.Machine/WaitForStoreVersion"
@@ -44,6 +45,10 @@ type MachineClient interface {
 	InitCluster(ctx context.Context, in *InitClusterRequest, opts ...grpc.CallOption) (*InitClusterResponse, error)
 	JoinCluster(ctx context.Context, in *JoinClusterRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	Token(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*TokenResponse, error)
+	// ClusterKey returns the cluster key that seals secrets in the cluster store. A machine that joins the cluster
+	// asks a member for it. The cluster API only accepts calls from cluster machines over WireGuard and from the local
+	// socket, which needs root.
+	ClusterKey(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ClusterKeyResponse, error)
 	// Deprecated: use InspectMachine instead.
 	Inspect(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*MachineInfo, error)
 	// InspectMachine retrieves detailed information about the machine. Supports broadcasting to multiple machines.
@@ -119,6 +124,16 @@ func (c *machineClient) Token(ctx context.Context, in *emptypb.Empty, opts ...gr
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TokenResponse)
 	err := c.cc.Invoke(ctx, Machine_Token_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *machineClient) ClusterKey(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ClusterKeyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ClusterKeyResponse)
+	err := c.cc.Invoke(ctx, Machine_ClusterKey_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +257,10 @@ type MachineServer interface {
 	InitCluster(context.Context, *InitClusterRequest) (*InitClusterResponse, error)
 	JoinCluster(context.Context, *JoinClusterRequest) (*emptypb.Empty, error)
 	Token(context.Context, *emptypb.Empty) (*TokenResponse, error)
+	// ClusterKey returns the cluster key that seals secrets in the cluster store. A machine that joins the cluster
+	// asks a member for it. The cluster API only accepts calls from cluster machines over WireGuard and from the local
+	// socket, which needs root.
+	ClusterKey(context.Context, *emptypb.Empty) (*ClusterKeyResponse, error)
 	// Deprecated: use InspectMachine instead.
 	Inspect(context.Context, *emptypb.Empty) (*MachineInfo, error)
 	// InspectMachine retrieves detailed information about the machine. Supports broadcasting to multiple machines.
@@ -294,6 +313,9 @@ func (UnimplementedMachineServer) JoinCluster(context.Context, *JoinClusterReque
 }
 func (UnimplementedMachineServer) Token(context.Context, *emptypb.Empty) (*TokenResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Token not implemented")
+}
+func (UnimplementedMachineServer) ClusterKey(context.Context, *emptypb.Empty) (*ClusterKeyResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ClusterKey not implemented")
 }
 func (UnimplementedMachineServer) Inspect(context.Context, *emptypb.Empty) (*MachineInfo, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Inspect not implemented")
@@ -411,6 +433,24 @@ func _Machine_Token_Handler(srv interface{}, ctx context.Context, dec func(inter
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MachineServer).Token(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Machine_ClusterKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MachineServer).ClusterKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Machine_ClusterKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MachineServer).ClusterKey(ctx, req.(*emptypb.Empty))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -585,6 +625,10 @@ var Machine_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Token",
 			Handler:    _Machine_Token_Handler,
+		},
+		{
+			MethodName: "ClusterKey",
+			Handler:    _Machine_ClusterKey_Handler,
 		},
 		{
 			MethodName: "Inspect",

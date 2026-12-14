@@ -26,7 +26,7 @@ const (
 	settingsKey            = "settings"
 	machineOverridePrefix  = "override/machine/"
 	serviceOverridePrefix  = "override/service/"
-	channelPrefix          = "channel/"
+	channelPrefix          = ChannelPrefix
 	alertPrefix            = "alert/"
 	maxRuleDuration        = 24 * time.Hour
 	minRestartWindow       = time.Minute
@@ -335,3 +335,6 @@ func emptyServiceOverride(o *pb.ServiceAlertOverride) bool {
 
 // forDuration is a rule's duration.
 func forDuration(seconds int64) time.Duration { return time.Duration(seconds) * time.Second }
+
+// ChannelPrefix starts the keys of the channels, which hold secrets.
+const ChannelPrefix = "channel/"

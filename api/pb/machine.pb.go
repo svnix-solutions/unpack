@@ -1440,6 +1440,58 @@ func (x *HubTunnel) GetLastErrorAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type ClusterKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Key           []byte                 `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClusterKeyResponse) Reset() {
+	*x = ClusterKeyResponse{}
+	mi := &file_api_pb_machine_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClusterKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClusterKeyResponse) ProtoMessage() {}
+
+func (x *ClusterKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_machine_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClusterKeyResponse.ProtoReflect.Descriptor instead.
+func (*ClusterKeyResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_machine_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ClusterKeyResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ClusterKeyResponse) GetKey() []byte {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
 type Service_Container struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	MachineId string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
@@ -1451,7 +1503,7 @@ type Service_Container struct {
 
 func (x *Service_Container) Reset() {
 	*x = Service_Container{}
-	mi := &file_api_pb_machine_proto_msgTypes[25]
+	mi := &file_api_pb_machine_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1463,7 +1515,7 @@ func (x *Service_Container) String() string {
 func (*Service_Container) ProtoMessage() {}
 
 func (x *Service_Container) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_machine_proto_msgTypes[25]
+	mi := &file_api_pb_machine_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1624,12 +1676,17 @@ const file_api_pb_machine_proto_rawDesc = "" +
 	"\tCONNECTED\x10\x03\x12\f\n" +
 	"\bRETRYING\x10\x04\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\x052\xf1\x06\n" +
+	"\x06FAILED\x10\x05\"6\n" +
+	"\x12ClusterKeyResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\fR\x03key2\xb0\a\n" +
 	"\aMachine\x12M\n" +
 	"\x12CheckPrerequisites\x12\x16.google.protobuf.Empty\x1a\x1f.api.CheckPrerequisitesResponse\x12@\n" +
 	"\vInitCluster\x12\x17.api.InitClusterRequest\x1a\x18.api.InitClusterResponse\x12>\n" +
 	"\vJoinCluster\x12\x17.api.JoinClusterRequest\x1a\x16.google.protobuf.Empty\x123\n" +
-	"\x05Token\x12\x16.google.protobuf.Empty\x1a\x12.api.TokenResponse\x123\n" +
+	"\x05Token\x12\x16.google.protobuf.Empty\x1a\x12.api.TokenResponse\x12=\n" +
+	"\n" +
+	"ClusterKey\x12\x16.google.protobuf.Empty\x1a\x17.api.ClusterKeyResponse\x123\n" +
 	"\aInspect\x12\x16.google.protobuf.Empty\x1a\x10.api.MachineInfo\x12E\n" +
 	"\x0eInspectMachine\x12\x16.google.protobuf.Empty\x1a\x1b.api.InspectMachineResponse\x12N\n" +
 	"\x13WaitForStoreVersion\x12\x1f.api.WaitForStoreVersionRequest\x1a\x16.google.protobuf.Empty\x12F\n" +
@@ -1653,7 +1710,7 @@ func file_api_pb_machine_proto_rawDescGZIP() []byte {
 }
 
 var file_api_pb_machine_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_pb_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_api_pb_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_api_pb_machine_proto_goTypes = []any{
 	(HubTunnel_State)(0),                    // 0: api.HubTunnel.State
 	(*MachineInfo)(nil),                     // 1: api.MachineInfo
@@ -1677,82 +1734,85 @@ var file_api_pb_machine_proto_goTypes = []any{
 	(*RTTStats)(nil),                        // 19: api.RTTStats
 	(*InspectHubTunnelRequest)(nil),         // 20: api.InspectHubTunnelRequest
 	(*HubTunnel)(nil),                       // 21: api.HubTunnel
-	nil,                                     // 22: api.JoinClusterRequest.MinStoreVersionEntry
-	nil,                                     // 23: api.MachineDetails.RttsEntry
-	nil,                                     // 24: api.MachineDetails.StoreVersionEntry
-	nil,                                     // 25: api.WaitForStoreVersionRequest.MinVersionEntry
-	(*Service_Container)(nil),               // 26: api.Service.Container
-	(*IP)(nil),                              // 27: api.IP
-	(*IPPrefix)(nil),                        // 28: api.IPPrefix
-	(*IPPort)(nil),                          // 29: api.IPPort
-	(*Metadata)(nil),                        // 30: api.Metadata
-	(*timestamppb.Timestamp)(nil),           // 31: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),             // 32: google.protobuf.Duration
-	(*emptypb.Empty)(nil),                   // 33: google.protobuf.Empty
-	(*LogsRequest)(nil),                     // 34: api.LogsRequest
-	(*LogEntry)(nil),                        // 35: api.LogEntry
+	(*ClusterKeyResponse)(nil),              // 22: api.ClusterKeyResponse
+	nil,                                     // 23: api.JoinClusterRequest.MinStoreVersionEntry
+	nil,                                     // 24: api.MachineDetails.RttsEntry
+	nil,                                     // 25: api.MachineDetails.StoreVersionEntry
+	nil,                                     // 26: api.WaitForStoreVersionRequest.MinVersionEntry
+	(*Service_Container)(nil),               // 27: api.Service.Container
+	(*IP)(nil),                              // 28: api.IP
+	(*IPPrefix)(nil),                        // 29: api.IPPrefix
+	(*IPPort)(nil),                          // 30: api.IPPort
+	(*Metadata)(nil),                        // 31: api.Metadata
+	(*timestamppb.Timestamp)(nil),           // 32: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),             // 33: google.protobuf.Duration
+	(*emptypb.Empty)(nil),                   // 34: google.protobuf.Empty
+	(*LogsRequest)(nil),                     // 35: api.LogsRequest
+	(*LogEntry)(nil),                        // 36: api.LogEntry
 }
 var file_api_pb_machine_proto_depIdxs = []int32{
 	2,  // 0: api.MachineInfo.network:type_name -> api.NetworkConfig
-	27, // 1: api.MachineInfo.public_ip:type_name -> api.IP
-	28, // 2: api.NetworkConfig.subnet:type_name -> api.IPPrefix
-	27, // 3: api.NetworkConfig.management_ip:type_name -> api.IP
-	29, // 4: api.NetworkConfig.endpoints:type_name -> api.IPPort
-	27, // 5: api.UpdateMachineRequest.public_ip:type_name -> api.IP
-	29, // 6: api.UpdateMachineRequest.endpoints:type_name -> api.IPPort
+	28, // 1: api.MachineInfo.public_ip:type_name -> api.IP
+	29, // 2: api.NetworkConfig.subnet:type_name -> api.IPPrefix
+	28, // 3: api.NetworkConfig.management_ip:type_name -> api.IP
+	30, // 4: api.NetworkConfig.endpoints:type_name -> api.IPPort
+	28, // 5: api.UpdateMachineRequest.public_ip:type_name -> api.IP
+	30, // 6: api.UpdateMachineRequest.endpoints:type_name -> api.IPPort
 	1,  // 7: api.UpdateMachineResponse.machine:type_name -> api.MachineInfo
-	28, // 8: api.InitClusterRequest.network:type_name -> api.IPPrefix
-	27, // 9: api.InitClusterRequest.public_ip:type_name -> api.IP
-	29, // 10: api.InitClusterRequest.wireguard_endpoints:type_name -> api.IPPort
+	29, // 8: api.InitClusterRequest.network:type_name -> api.IPPrefix
+	28, // 9: api.InitClusterRequest.public_ip:type_name -> api.IP
+	30, // 10: api.InitClusterRequest.wireguard_endpoints:type_name -> api.IPPort
 	1,  // 11: api.InitClusterResponse.machine:type_name -> api.MachineInfo
 	1,  // 12: api.JoinClusterRequest.machine:type_name -> api.MachineInfo
 	1,  // 13: api.JoinClusterRequest.other_machines:type_name -> api.MachineInfo
-	22, // 14: api.JoinClusterRequest.min_store_version:type_name -> api.JoinClusterRequest.MinStoreVersionEntry
+	23, // 14: api.JoinClusterRequest.min_store_version:type_name -> api.JoinClusterRequest.MinStoreVersionEntry
 	10, // 15: api.InspectMachineResponse.machines:type_name -> api.MachineDetails
-	30, // 16: api.MachineDetails.metadata:type_name -> api.Metadata
+	31, // 16: api.MachineDetails.metadata:type_name -> api.Metadata
 	1,  // 17: api.MachineDetails.machine:type_name -> api.MachineInfo
-	23, // 18: api.MachineDetails.rtts:type_name -> api.MachineDetails.RttsEntry
-	24, // 19: api.MachineDetails.store_version:type_name -> api.MachineDetails.StoreVersionEntry
-	25, // 20: api.WaitForStoreVersionRequest.min_version:type_name -> api.WaitForStoreVersionRequest.MinVersionEntry
-	26, // 21: api.Service.containers:type_name -> api.Service.Container
+	24, // 18: api.MachineDetails.rtts:type_name -> api.MachineDetails.RttsEntry
+	25, // 19: api.MachineDetails.store_version:type_name -> api.MachineDetails.StoreVersionEntry
+	26, // 20: api.WaitForStoreVersionRequest.min_version:type_name -> api.WaitForStoreVersionRequest.MinVersionEntry
+	27, // 21: api.Service.containers:type_name -> api.Service.Container
 	14, // 22: api.InspectServiceResponse.service:type_name -> api.Service
 	18, // 23: api.InspectWireGuardNetworkResponse.peers:type_name -> api.WireGuardPeer
-	31, // 24: api.WireGuardPeer.last_handshake_time:type_name -> google.protobuf.Timestamp
-	32, // 25: api.RTTStats.median:type_name -> google.protobuf.Duration
-	32, // 26: api.RTTStats.std_dev:type_name -> google.protobuf.Duration
+	32, // 24: api.WireGuardPeer.last_handshake_time:type_name -> google.protobuf.Timestamp
+	33, // 25: api.RTTStats.median:type_name -> google.protobuf.Duration
+	33, // 26: api.RTTStats.std_dev:type_name -> google.protobuf.Duration
 	0,  // 27: api.HubTunnel.state:type_name -> api.HubTunnel.State
-	31, // 28: api.HubTunnel.since:type_name -> google.protobuf.Timestamp
-	31, // 29: api.HubTunnel.retry_at:type_name -> google.protobuf.Timestamp
-	31, // 30: api.HubTunnel.last_error_at:type_name -> google.protobuf.Timestamp
+	32, // 28: api.HubTunnel.since:type_name -> google.protobuf.Timestamp
+	32, // 29: api.HubTunnel.retry_at:type_name -> google.protobuf.Timestamp
+	32, // 30: api.HubTunnel.last_error_at:type_name -> google.protobuf.Timestamp
 	19, // 31: api.MachineDetails.RttsEntry.value:type_name -> api.RTTStats
-	33, // 32: api.Machine.CheckPrerequisites:input_type -> google.protobuf.Empty
+	34, // 32: api.Machine.CheckPrerequisites:input_type -> google.protobuf.Empty
 	6,  // 33: api.Machine.InitCluster:input_type -> api.InitClusterRequest
 	8,  // 34: api.Machine.JoinCluster:input_type -> api.JoinClusterRequest
-	33, // 35: api.Machine.Token:input_type -> google.protobuf.Empty
-	33, // 36: api.Machine.Inspect:input_type -> google.protobuf.Empty
-	33, // 37: api.Machine.InspectMachine:input_type -> google.protobuf.Empty
-	11, // 38: api.Machine.WaitForStoreVersion:input_type -> api.WaitForStoreVersionRequest
-	3,  // 39: api.Machine.UpdateMachine:input_type -> api.UpdateMachineRequest
-	33, // 40: api.Machine.InspectWireGuardNetwork:input_type -> google.protobuf.Empty
-	13, // 41: api.Machine.Reset:input_type -> api.ResetRequest
-	15, // 42: api.Machine.InspectService:input_type -> api.InspectServiceRequest
-	34, // 43: api.Machine.MachineLogs:input_type -> api.LogsRequest
-	20, // 44: api.Machine.InspectHubTunnel:input_type -> api.InspectHubTunnelRequest
-	5,  // 45: api.Machine.CheckPrerequisites:output_type -> api.CheckPrerequisitesResponse
-	7,  // 46: api.Machine.InitCluster:output_type -> api.InitClusterResponse
-	33, // 47: api.Machine.JoinCluster:output_type -> google.protobuf.Empty
-	12, // 48: api.Machine.Token:output_type -> api.TokenResponse
-	1,  // 49: api.Machine.Inspect:output_type -> api.MachineInfo
-	9,  // 50: api.Machine.InspectMachine:output_type -> api.InspectMachineResponse
-	33, // 51: api.Machine.WaitForStoreVersion:output_type -> google.protobuf.Empty
-	4,  // 52: api.Machine.UpdateMachine:output_type -> api.UpdateMachineResponse
-	17, // 53: api.Machine.InspectWireGuardNetwork:output_type -> api.InspectWireGuardNetworkResponse
-	33, // 54: api.Machine.Reset:output_type -> google.protobuf.Empty
-	16, // 55: api.Machine.InspectService:output_type -> api.InspectServiceResponse
-	35, // 56: api.Machine.MachineLogs:output_type -> api.LogEntry
-	21, // 57: api.Machine.InspectHubTunnel:output_type -> api.HubTunnel
-	45, // [45:58] is the sub-list for method output_type
-	32, // [32:45] is the sub-list for method input_type
+	34, // 35: api.Machine.Token:input_type -> google.protobuf.Empty
+	34, // 36: api.Machine.ClusterKey:input_type -> google.protobuf.Empty
+	34, // 37: api.Machine.Inspect:input_type -> google.protobuf.Empty
+	34, // 38: api.Machine.InspectMachine:input_type -> google.protobuf.Empty
+	11, // 39: api.Machine.WaitForStoreVersion:input_type -> api.WaitForStoreVersionRequest
+	3,  // 40: api.Machine.UpdateMachine:input_type -> api.UpdateMachineRequest
+	34, // 41: api.Machine.InspectWireGuardNetwork:input_type -> google.protobuf.Empty
+	13, // 42: api.Machine.Reset:input_type -> api.ResetRequest
+	15, // 43: api.Machine.InspectService:input_type -> api.InspectServiceRequest
+	35, // 44: api.Machine.MachineLogs:input_type -> api.LogsRequest
+	20, // 45: api.Machine.InspectHubTunnel:input_type -> api.InspectHubTunnelRequest
+	5,  // 46: api.Machine.CheckPrerequisites:output_type -> api.CheckPrerequisitesResponse
+	7,  // 47: api.Machine.InitCluster:output_type -> api.InitClusterResponse
+	34, // 48: api.Machine.JoinCluster:output_type -> google.protobuf.Empty
+	12, // 49: api.Machine.Token:output_type -> api.TokenResponse
+	22, // 50: api.Machine.ClusterKey:output_type -> api.ClusterKeyResponse
+	1,  // 51: api.Machine.Inspect:output_type -> api.MachineInfo
+	9,  // 52: api.Machine.InspectMachine:output_type -> api.InspectMachineResponse
+	34, // 53: api.Machine.WaitForStoreVersion:output_type -> google.protobuf.Empty
+	4,  // 54: api.Machine.UpdateMachine:output_type -> api.UpdateMachineResponse
+	17, // 55: api.Machine.InspectWireGuardNetwork:output_type -> api.InspectWireGuardNetworkResponse
+	34, // 56: api.Machine.Reset:output_type -> google.protobuf.Empty
+	16, // 57: api.Machine.InspectService:output_type -> api.InspectServiceResponse
+	36, // 58: api.Machine.MachineLogs:output_type -> api.LogEntry
+	21, // 59: api.Machine.InspectHubTunnel:output_type -> api.HubTunnel
+	46, // [46:60] is the sub-list for method output_type
+	32, // [32:46] is the sub-list for method input_type
 	32, // [32:32] is the sub-list for extension type_name
 	32, // [32:32] is the sub-list for extension extendee
 	0,  // [0:32] is the sub-list for field type_name
@@ -1775,7 +1835,7 @@ func file_api_pb_machine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_machine_proto_rawDesc), len(file_api_pb_machine_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

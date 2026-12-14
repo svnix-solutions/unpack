@@ -28,7 +28,7 @@ service Alerts {
   // SetServiceOverride sets a service's own rules. An override with no rules removes it.
   rpc SetServiceOverride(ServiceAlertOverride) returns (ServiceAlertOverride);
 
-  // ListChannels lists the channels, with their secrets.
+  // ListChannels lists the channels. Their secrets are left out: see AlertChannel.secret.
   rpc ListChannels(google.protobuf.Empty) returns (ListAlertChannelsResponse);
   // PutChannel adds a channel or replaces the one with the same name.
   rpc PutChannel(AlertChannel) returns (AlertChannel);
@@ -191,6 +191,17 @@ message AlertChannel {
     TeamsChannel teams = 7;
     TelegramChannel telegram = 8;
   }
+  // Secret describes the channel's secret without revealing it. ListChannels clears the secret fields (a webhook's
+  // secret, a Slack, Discord or Teams URL, a Telegram bot token, an email password) and fills this in instead.
+  // PutChannel and TestChannel keep the stored secret when the request leaves it empty. Ignored in requests.
+  ChannelSecret secret = 9;
+}
+
+message ChannelSecret {
+  // Set is true when the channel has a secret.
+  bool set = 1;
+  // Hint is a part that isn't secret: the host and the start of the path of a URL, or a Telegram bot's ID.
+  string hint = 2;
 }
 
 message ListAlertChannelsResponse {

@@ -60,7 +60,8 @@ unpack snapshot target ls
 unpack snapshot target rm offsite   # the snapshots stay in the bucket
 ```
 
-Targets are stored in the cluster store as they are, credentials included, so every machine can upload. Give them a
+Targets are stored in the cluster store with their credentials sealed with the cluster key (see
+[Secrets](secrets.md#credentials-the-cluster-already-keeps)), so every machine can upload. Give them a
 key that can only read, write, list and delete under the prefix. Bucket lifecycle rules can expire old snapshots;
 Unpack keeps them until you delete them.
 

@@ -167,10 +167,16 @@ func expandSecretCommandExtension(data any, p tree.Path, _ bool) (any, error) {
 	}
 
 	name := p.Last()
-	// We don't have a standalone secret entity in a cluster so external secrets don't make sense. Fail on any
-	// user-defined external secrets here so that we can be sure only driver-based secrets will be marked as external.
+	// An external secret is a cluster secret stored with 'unpack secret set'. It has no source of its own.
 	if ext, ok := secret["external"].(bool); ok && ext {
-		return nil, fmt.Errorf("secret '%s': external secrets are not supported", name)
+		for _, k := range []string{"file", "environment", "driver", "driver_opts", SecretCommandExtensionKey} {
+			if secret[k] != nil {
+				return nil, fmt.Errorf("secret '%s': an external secret is stored in the cluster, so it can't have '%s'",
+					name, k)
+			}
+		}
+		secret[clusterSecretMarker] = true
+		return secret, nil
 	}
 
 	if command, ok := secret[SecretCommandExtensionKey]; ok {

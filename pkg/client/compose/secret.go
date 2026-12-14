@@ -2,6 +2,7 @@ package compose
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/mattn/go-shellwords"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 const (
@@ -42,6 +44,14 @@ func secretRefName(ref string) (string, bool) {
 // source: 'file', 'environment', or the 'exec' driver.
 func validateSecrets(project *types.Project) error {
 	for name, secret := range project.Secrets {
+		if _, ok := secret.Extensions[clusterSecretMarker]; ok {
+			delete(secret.Extensions, clusterSecretMarker)
+			if err := api.ValidateSecretName(cmp.Or(secret.Name, name)); err != nil {
+				return fmt.Errorf("secret '%s': %w", name, err)
+			}
+			project.Secrets[name] = secret
+			continue
+		}
 		if secret.Driver != "" {
 			// Clear the transient external marker set during loading to pass compose-go's consistency check.
 			secret.External = false
@@ -81,6 +91,9 @@ func ResolveSecrets(ctx context.Context, project *types.Project) error {
 			return "", fmt.Errorf("secret '%s' referenced via '%s%s' is not defined in the top-level "+
 				"'secrets' section", name, SecretRefPrefix, name)
 		}
+		if _, cluster := ClusterSecretName(project, name); cluster {
+			return "", errClusterSecret
+		}
 		v, err := secretValue(ctx, secret, project)
 		if err != nil {
 			return "", fmt.Errorf("get the value of secret '%s': %w", name, err)
@@ -119,12 +132,36 @@ func resolveEnvSecrets(env types.MappingWithEquals, resolve func(string) (string
 			continue
 		}
 		value, err := resolve(secretName)
+		if errors.Is(err, errClusterSecret) {
+			// Cluster secrets are read by the machine that starts the container.
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		env[k] = &value
 	}
 	return nil
+}
+
+// clusterSecretMarker marks external secrets while the project loads. They're cluster secrets, stored with
+// 'unpack secret set' and read by the machine that starts a container.
+const clusterSecretMarker = "x-unpack-cluster-secret"
+
+// errClusterSecret is returned when resolving a cluster secret, whose value the client never sees.
+var errClusterSecret = errors.New("cluster secret")
+
+// ClusterSecretName returns the cluster secret that the project's top-level secret name refers to: its 'name' if set,
+// otherwise name itself. It returns false for secrets the client resolves itself.
+func ClusterSecretName(project *types.Project, name string) (string, bool) {
+	secret, ok := project.Secrets[name]
+	if !ok || !bool(secret.External) || secret.Driver != "" {
+		return "", false
+	}
+	if secret.Name != "" {
+		return secret.Name, true
+	}
+	return name, true
 }
 
 // HasCommandSecretRefs reports whether any service environment, including a pre-deploy hook's environment,

@@ -69,6 +69,8 @@ type Server struct {
 	networkReady func() bool
 	// waitForNetworkReady is a function that waits for the Docker network to be ready for containers.
 	waitForNetworkReady func(ctx context.Context) error
+	// secretValue returns the value of a cluster secret. Nil if the machine doesn't store secrets.
+	secretValue func(ctx context.Context, name string) ([]byte, string, error)
 }
 
 type ServerOptions struct {
@@ -77,6 +79,8 @@ type ServerOptions struct {
 	//  API server but in this case we should probably fail until the cluster is initialised.
 	NetworkReady        func() bool
 	WaitForNetworkReady func(ctx context.Context) error
+	// SecretValue returns the value and revision of a cluster secret, for containers that use secrets.
+	SecretValue func(ctx context.Context, name string) ([]byte, string, error)
 }
 
 // NewServer creates a new Docker gRPC server with the provided Docker service.
@@ -91,6 +95,7 @@ func NewServer(service *Service, db *sqlx.DB, internalDNSIP func() netip.Addr, m
 
 	s.networkReady = opts.NetworkReady
 	s.waitForNetworkReady = opts.WaitForNetworkReady
+	s.secretValue = opts.SecretValue
 
 	return s
 }
@@ -587,6 +592,15 @@ func (s *Server) CreateServiceContainer(
 		envVars = make(api.EnvVars)
 	}
 
+	// Read the cluster secrets the container uses. The values go into the container, never into the stored spec.
+	secretValues, err := s.readSecrets(ctx, spec.Container)
+	if err != nil {
+		return nil, err
+	}
+	for env, name := range spec.Container.SecretEnv {
+		envVars[env] = string(secretValues[name])
+	}
+
 	// Inject the machine ID if available
 	if s.machineID != nil {
 		if machineID := s.machineID(); machineID != "" {
@@ -636,7 +650,6 @@ func (s *Server) CreateServiceContainer(
 	}
 
 	// TODO: do not set the ports as container labels once migrated to retrieve them from the spec in DB.
-	var err error
 	if len(spec.Ports) > 0 {
 		encodedPorts := make([]string, len(spec.Ports))
 		for i, p := range spec.Ports {
@@ -754,6 +767,10 @@ func (s *Server) CreateServiceContainer(
 		// Remove the container if config injection fails
 		_ = s.client.ContainerRemove(ctx, resp.ID, container.RemoveOptions{RemoveVolumes: true})
 		return nil, status.Errorf(codes.Internal, "inject configs: %v", err)
+	}
+	if err = s.injectSecrets(ctx, resp.ID, spec.Container.SecretMounts, secretValues); err != nil {
+		_ = s.client.ContainerRemove(ctx, resp.ID, container.RemoveOptions{RemoveVolumes: true})
+		return nil, status.Errorf(codes.Internal, "inject secrets: %v", err)
 	}
 
 	respBytes, err := json.Marshal(resp)
@@ -1569,5 +1586,58 @@ func (s *Server) ExecContainer(stream pb.Docker_ExecContainerServer) error {
 		return status.Errorf(codes.Internal, "send exit code: %v", err)
 	}
 
+	return nil
+}
+
+// readSecrets reads the values of the cluster secrets the container uses.
+func (s *Server) readSecrets(ctx context.Context, spec api.ContainerSpec) (map[string][]byte, error) {
+	names := spec.SecretNames()
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if s.secretValue == nil {
+		return nil, status.Error(codes.FailedPrecondition, "this machine doesn't store cluster secrets")
+	}
+	envSecrets := make(map[string]bool, len(spec.SecretEnv))
+	for _, name := range spec.SecretEnv {
+		envSecrets[name] = true
+	}
+	values := make(map[string][]byte, len(names))
+	for _, name := range names {
+		v, _, err := s.secretValue(ctx, name)
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "secret %q: %v", name, err)
+		}
+		if envSecrets[name] && bytes.IndexByte(v, 0) >= 0 {
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"secret %q contains a NUL byte, so it can't be an environment variable: mount it as a file", name)
+		}
+		values[name] = v
+	}
+	return values, nil
+}
+
+// injectSecrets writes the secret files into the created container.
+func (s *Server) injectSecrets(
+	ctx context.Context, containerID string, mounts []api.SecretMount, values map[string][]byte,
+) error {
+	for _, m := range mounts {
+		mode := os.FileMode(0o400)
+		if m.Mode != nil {
+			mode = *m.Mode
+		}
+		cm := api.ConfigMount{Uid: m.Uid, Gid: m.Gid}
+		uid, err := cm.GetNumericUid()
+		if err != nil {
+			return err
+		}
+		gid, err := cm.GetNumericGid()
+		if err != nil {
+			return err
+		}
+		if err = s.copyContentToContainer(ctx, containerID, values[m.Secret], m.Path(), uid, gid, mode); err != nil {
+			return fmt.Errorf("copy secret %q into the container: %w", m.Secret, err)
+		}
+	}
 	return nil
 }

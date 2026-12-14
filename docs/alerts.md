@@ -157,8 +157,9 @@ Alerts are kept in the cluster store for 30 days after they end, with the result
 
 - **No repeats, no muting:** an alert sends one notification when it starts and one when it ends. To silence a rule
   for a while, turn it off.
-- **Channel secrets** are stored in the cluster store as they are, like snapshot targets' credentials, so every
-  machine can send.
+- **Channel secrets** are sealed with the cluster key in the cluster store, so every machine can send and nothing
+  else can read them (see [Secrets](secrets.md#credentials-the-cluster-already-keeps)). `unpack alert channel ls`
+  doesn't show them; changing a channel without its secret keeps the stored one.
 - **Duplicates are rare but possible:** while two machines disagree for a moment about which one is up, both may send
   a cluster-wide alert.
 - **These six channel types only.** Anything else that takes a webhook can use the JSON webhook.

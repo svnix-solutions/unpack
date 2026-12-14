@@ -24,7 +24,7 @@ const Namespace = "snapshots"
 
 const (
 	publicKeyKey    = "public_key"
-	targetsPrefix   = "target/"
+	targetsPrefix   = TargetsPrefix
 	schedulesPrefix = "schedule/"
 )
 
@@ -341,3 +341,6 @@ func (s settings) deleteSchedule(ctx context.Context, id string) error {
 	}
 	return s.s.Delete(ctx, schedulesPrefix+id, store.KeyspaceDeleteOptions{})
 }
+
+// TargetsPrefix starts the keys of the snapshot targets, which hold storage credentials.
+const TargetsPrefix = "target/"

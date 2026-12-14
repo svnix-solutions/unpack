@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"time"
 
@@ -157,6 +158,10 @@ func ServiceSpecFromCompose(project *types.Project, serviceName string) (api.Ser
 	spec.Configs = configSpecs
 	spec.Container.ConfigMounts = configMounts
 
+	if err = clusterSecretsFromCompose(project, service, &spec.Container); err != nil {
+		return spec, err
+	}
+
 	if h, ok := service.Extensions[PreDeployHookExtensionKey].(PreDeployHook); ok {
 		hook := &api.PreDeployHook{
 			Command:    h.Command,
@@ -166,9 +171,16 @@ func ServiceSpecFromCompose(project *types.Project, serviceName string) (api.Ser
 		if h.Environment != nil {
 			hook.Env = make(api.EnvVars)
 			for k, v := range h.Environment {
-				if v != nil {
-					hook.Env[k] = *v
+				if v == nil {
+					continue
 				}
+				if name, ok := secretRefName(*v); ok {
+					if _, cluster := ClusterSecretName(project, name); cluster {
+						return spec, fmt.Errorf("service '%s': pre-deploy hook variable '%s' uses cluster secret '%s': "+
+							"set it in the service's environment instead, which the hook inherits", serviceName, k, name)
+					}
+				}
+				hook.Env[k] = *v
 			}
 		}
 		if h.Timeout != nil {
@@ -505,9 +517,6 @@ func validateServicesFeatures(project *types.Project) []error {
 		if service.MemSwapLimit > 0 {
 			errs = append(errs, err(service.Name, "memswap_limit"))
 		}
-		if service.Secrets != nil {
-			errs = append(errs, err(service.Name, "secrets"))
-		}
 		if service.StorageOpt != nil {
 			errs = append(errs, err(service.Name, "storage_opt"))
 		}
@@ -557,4 +566,51 @@ func validateServicesFeatures(project *types.Project) []error {
 	}
 
 	return errs
+}
+
+// clusterSecretsFromCompose maps the service's use of cluster secrets (external top-level secrets) into the container
+// spec: service-level 'secrets' become files, and 'secret://name' environment values become secret environment
+// variables. The machine that starts a container reads their values.
+func clusterSecretsFromCompose(project *types.Project, service types.ServiceConfig, c *api.ContainerSpec) error {
+	for k, v := range c.Env {
+		name, ok := secretRefName(v)
+		if !ok {
+			continue
+		}
+		stored, ok := ClusterSecretName(project, name)
+		if !ok {
+			continue
+		}
+		if c.SecretEnv == nil {
+			c.SecretEnv = make(map[string]string)
+		}
+		c.SecretEnv[k] = stored
+		delete(c.Env, k)
+	}
+
+	for _, ref := range service.Secrets {
+		stored, ok := ClusterSecretName(project, ref.Source)
+		if !ok {
+			if _, defined := project.Secrets[ref.Source]; !defined {
+				return fmt.Errorf("service '%s': secret '%s' is not defined in the top-level 'secrets' section",
+					service.Name, ref.Source)
+			}
+			return fmt.Errorf("service '%s': secret '%s' can only be mounted as a file if it's a cluster secret: "+
+				"store it with 'unpack secret set' and declare it with 'external: true'", service.Name, ref.Source)
+		}
+		target := ref.Target
+		switch {
+		case target == "":
+			target = api.SecretsDir + "/" + ref.Source
+		case !path.IsAbs(target):
+			target = api.SecretsDir + "/" + target
+		}
+		m := api.SecretMount{Secret: stored, ContainerPath: target, Uid: ref.UID, Gid: ref.GID}
+		if ref.Mode != nil {
+			mode := os.FileMode(*ref.Mode)
+			m.Mode = &mode
+		}
+		c.SecretMounts = append(c.SecretMounts, m)
+	}
+	return nil
 }

@@ -56,7 +56,7 @@ type AlertsClient interface {
 	SetMachineOverride(ctx context.Context, in *MachineAlertOverride, opts ...grpc.CallOption) (*MachineAlertOverride, error)
 	// SetServiceOverride sets a service's own rules. An override with no rules removes it.
 	SetServiceOverride(ctx context.Context, in *ServiceAlertOverride, opts ...grpc.CallOption) (*ServiceAlertOverride, error)
-	// ListChannels lists the channels, with their secrets.
+	// ListChannels lists the channels. Their secrets are left out: see AlertChannel.secret.
 	ListChannels(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListAlertChannelsResponse, error)
 	// PutChannel adds a channel or replaces the one with the same name.
 	PutChannel(ctx context.Context, in *AlertChannel, opts ...grpc.CallOption) (*AlertChannel, error)
@@ -212,7 +212,7 @@ type AlertsServer interface {
 	SetMachineOverride(context.Context, *MachineAlertOverride) (*MachineAlertOverride, error)
 	// SetServiceOverride sets a service's own rules. An override with no rules removes it.
 	SetServiceOverride(context.Context, *ServiceAlertOverride) (*ServiceAlertOverride, error)
-	// ListChannels lists the channels, with their secrets.
+	// ListChannels lists the channels. Their secrets are left out: see AlertChannel.secret.
 	ListChannels(context.Context, *emptypb.Empty) (*ListAlertChannelsResponse, error)
 	// PutChannel adds a channel or replaces the one with the same name.
 	PutChannel(context.Context, *AlertChannel) (*AlertChannel, error)

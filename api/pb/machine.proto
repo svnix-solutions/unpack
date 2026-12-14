@@ -15,6 +15,10 @@ service Machine {
   rpc InitCluster(InitClusterRequest) returns (InitClusterResponse);
   rpc JoinCluster(JoinClusterRequest) returns (google.protobuf.Empty);
   rpc Token(google.protobuf.Empty) returns (TokenResponse);
+  // ClusterKey returns the cluster key that seals secrets in the cluster store. A machine that joins the cluster
+  // asks a member for it. The cluster API only accepts calls from cluster machines over WireGuard and from the local
+  // socket, which needs root.
+  rpc ClusterKey(google.protobuf.Empty) returns (ClusterKeyResponse);
   // Deprecated: use InspectMachine instead.
   rpc Inspect(google.protobuf.Empty) returns (MachineInfo);
   // InspectMachine retrieves detailed information about the machine. Supports broadcasting to multiple machines.
@@ -244,4 +248,9 @@ message HubTunnel {
   // The error that last closed the tunnel or prevented it from opening. It's kept after the tunnel opens again.
   string last_error = 6;
   google.protobuf.Timestamp last_error_at = 7;
+}
+
+message ClusterKeyResponse {
+  string id = 1;
+  bytes key = 2;
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/svnix-solutions/unpack/cmd/unpack/dns"
 	"github.com/svnix-solutions/unpack/cmd/unpack/image"
 	cmdmachine "github.com/svnix-solutions/unpack/cmd/unpack/machine"
+	"github.com/svnix-solutions/unpack/cmd/unpack/secret"
 	"github.com/svnix-solutions/unpack/cmd/unpack/service"
 	"github.com/svnix-solutions/unpack/cmd/unpack/snapshot"
 	"github.com/svnix-solutions/unpack/cmd/unpack/volume"
@@ -158,6 +159,7 @@ func main() {
 		service.NewStopCommand("service"),
 		snapshot.NewRootCommand(),
 		alert.NewRootCommand(),
+		secret.NewRootCommand(),
 		NewVersionCommand(),
 		volume.NewRootCommand(),
 		wg.NewRootCommand(),

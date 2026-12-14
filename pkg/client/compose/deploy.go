@@ -90,6 +90,10 @@ func (d *Deployment) Plan(ctx context.Context) (Plan, error) {
 		return plan, err
 	}
 
+	if err = d.recordSecretRevisions(ctx, serviceSpecs); err != nil {
+		return plan, err
+	}
+
 	// Check external volumes and plan the creation of missing volumes before deploying services.
 	// Updates the cluster state (d.state) with the scheduled volumes.
 	volumeOps, err := d.planVolumes(serviceSpecs)
@@ -202,4 +206,43 @@ func (d *Deployment) Run(ctx context.Context) error {
 	}
 
 	return plan.Execute(ctx, d.Client)
+}
+
+// recordSecretRevisions records in each spec the current revisions of the cluster secrets its containers use, so
+// containers deployed with an older value are recreated. It fails if a secret doesn't exist.
+func (d *Deployment) recordSecretRevisions(ctx context.Context, specs []api.ServiceSpec) error {
+	used := false
+	for _, spec := range specs {
+		if len(spec.Container.SecretNames()) > 0 {
+			used = true
+			break
+		}
+	}
+	if !used {
+		return nil
+	}
+	sc, ok := d.Client.(api.SecretClient)
+	if !ok {
+		return fmt.Errorf("this client can't read cluster secrets")
+	}
+	revisions, err := sc.SecretRevisions(ctx)
+	if err != nil {
+		return fmt.Errorf("list cluster secrets: %w", err)
+	}
+	for i := range specs {
+		names := specs[i].Container.SecretNames()
+		refs := make([]api.SecretRef, 0, len(names))
+		for _, name := range names {
+			rev, ok := revisions[name]
+			if !ok {
+				return fmt.Errorf("service '%s' uses secret '%s', which isn't stored in the cluster: "+
+					"create it with 'unpack secret set %s'", specs[i].Name, name, name)
+			}
+			refs = append(refs, api.SecretRef{Name: name, Revision: rev})
+		}
+		if len(refs) > 0 {
+			specs[i].Container.Secrets = refs
+		}
+	}
+	return nil
 }

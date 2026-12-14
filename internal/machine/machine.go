@@ -24,6 +24,7 @@ import (
 	"github.com/psviderski/unregistry"
 	"github.com/siderolabs/grpc-proxy/proxy"
 	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/internal/clusterkey"
 	"github.com/svnix-solutions/unpack/internal/corrosion"
 	"github.com/svnix-solutions/unpack/internal/docker"
 	"github.com/svnix-solutions/unpack/internal/fs"
@@ -43,6 +44,8 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
+	"github.com/svnix-solutions/unpack/internal/machine/sealing"
+	"github.com/svnix-solutions/unpack/internal/machine/secrets"
 	"github.com/svnix-solutions/unpack/internal/machine/snapshot"
 	"github.com/svnix-solutions/unpack/internal/machine/stats"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
@@ -210,6 +213,14 @@ type Machine struct {
 	machineAPIServer *grpc.Server
 	// caddyService provides methods to interact with the Caddy configuration on the machine.
 	caddyService *caddyconfig.Service
+	// clusterKey holds the cluster key that seals secrets and credentials in the cluster store.
+	clusterKey *clusterkey.Holder
+	// sealing seals values in the cluster store once every machine holds the cluster key.
+	sealing *sealing.Sealing
+	// secrets stores the cluster secrets.
+	secrets *secrets.Server
+	// sealedStores are the keyspaces whose credentials are sealed, for migrating values stored before sealing.
+	sealedStores []*sealing.Keyspace
 
 	// proxyDirector routes API requests to local or remote machines.
 	proxyDirector *apiproxy.Director
@@ -325,7 +336,19 @@ func NewMachine(config *Config) (*Machine, error) {
 		proxyDirector:    proxyDirector,
 		clusterAPIServer: clusterAPIServer,
 		streamCanceller:  streamCanceller,
+		clusterKey:       clusterkey.NewHolder(),
 	}
+
+	keyHolders, err := corroStore.Keyspace(sealing.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for cluster key holders: %w", err)
+	}
+	m.sealing = sealing.New(m.clusterKey, keyHolders, m.sealingMembers, func() string { return m.state.ID })
+	secretStore, err := corroStore.Keyspace(secrets.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for secrets: %w", err)
+	}
+	m.secrets = secrets.NewServer(secretStore, m.sealing, secretUsers(corroStore))
 
 	// Machine IP will only be available after the machine is initialised as a cluster member so wrap it in a function.
 	internalDNSIP := func() netip.Addr {
@@ -338,6 +361,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	m.dockerServer = machinedocker.NewServer(dockerService, db, internalDNSIP, machineID, machinedocker.ServerOptions{
 		NetworkReady:        m.IsNetworkReady,
 		WaitForNetworkReady: m.WaitForNetworkReady,
+		SecretValue:         m.secrets.Value,
 	})
 	caddyServer := caddyconfig.NewServer(m.caddyService)
 
@@ -345,7 +369,10 @@ func NewMachine(config *Config) (*Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for Caddy storage: %w", err)
 	}
-	caddyStorageServer := caddystorage.NewServer(caddyStore)
+	// Caddy's private keys (certificate keys and ACME account keys) are sealed; certificates are public.
+	m.sealedStores = append(m.sealedStores, sealing.NewKeyspace(caddyStore, m.sealing, caddystorage.Namespace,
+		func(key string) bool { return strings.HasSuffix(key, ".key") }))
+	caddyStorageServer := caddystorage.NewServer(m.sealedStores[len(m.sealedStores)-1])
 
 	leaseServer := distlockgrpc.NewServer(distlock.NewMemoryStore())
 
@@ -371,7 +398,11 @@ func NewMachine(config *Config) (*Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init snapshot runs database: %w", err)
 	}
-	snapshotServer := snapshot.NewServer(config.DockerClient, snapshotSettings, snapshotRuns,
+	// Snapshot targets hold storage credentials.
+	sealedSnapshotSettings := sealing.NewKeyspace(snapshotSettings, m.sealing, snapshot.Namespace,
+		func(key string) bool { return strings.HasPrefix(key, snapshot.TargetsPrefix) })
+	m.sealedStores = append(m.sealedStores, sealedSnapshotSettings)
+	snapshotServer := snapshot.NewServer(config.DockerClient, sealedSnapshotSettings, snapshotRuns,
 		func() string { return m.state.ID }, func() string { return m.state.Name })
 	snapshotServer.SetMachines(func(ctx context.Context) (map[string]string, error) {
 		resp, err := c.ListMachines(ctx, nil)
@@ -392,7 +423,11 @@ func NewMachine(config *Config) (*Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for alerts: %w", err)
 	}
-	m.alerts = alert.NewServer(alertStore, alertCluster{cluster: c, store: corroStore}, m.stats.Latest,
+	// Channels hold webhook secrets, URLs, tokens and passwords.
+	sealedAlertStore := sealing.NewKeyspace(alertStore, m.sealing, alert.Namespace,
+		func(key string) bool { return strings.HasPrefix(key, alert.ChannelPrefix) })
+	m.sealedStores = append(m.sealedStores, sealedAlertStore)
+	m.alerts = alert.NewServer(sealedAlertStore, alertCluster{cluster: c, store: corroStore}, m.stats.Latest,
 		func() string { return m.state.ID })
 	snapshotServer.SetAlerts(m.alerts)
 
@@ -407,6 +442,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterMetricsServer(machineAPIServer, m.stats)
 	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
 	pb.RegisterAlertsServer(machineAPIServer, m.alerts)
+	pb.RegisterSecretsServer(machineAPIServer, m.secrets)
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
@@ -565,6 +601,10 @@ func (m *Machine) Run(ctx context.Context) error {
 	// Check the alert rules and send notifications. Until the machine is in a cluster, it does nothing.
 	errGroup.Go(func() error {
 		return m.alerts.Run(ctx)
+	})
+	// Get the cluster key once the machine is in a cluster, and record that it holds it.
+	errGroup.Go(func() error {
+		return m.runClusterKey(ctx)
 	})
 
 	// Signal that the machine is ready.
@@ -925,6 +965,9 @@ func (m *Machine) InitCluster(ctx context.Context, req *pb.InitClusterRequest) (
 
 	if err = m.cluster.Init(ctx, clusterNetwork); err != nil {
 		return nil, status.Errorf(codes.Internal, "init cluster: %v", err)
+	}
+	if err = m.createClusterKey(); err != nil {
+		return nil, status.Errorf(codes.Internal, "create cluster key: %v", err)
 	}
 	slog.Info("Cluster state initialised.", "network", clusterNetwork.String())
 

@@ -134,8 +134,12 @@ pre-created volume.
 
 ## Secrets
 
-Reference secrets in environment variables as `secret://NAME`. The CLI resolves them when you deploy, so the
-value never needs to be in the Compose file:
+Store secrets in the cluster with `unpack secret set` and declare them with `external: true`. Services get them as
+files under `/run/secrets` or as environment variables, and the machines read them, so containers start again
+without a client. See [Secrets](secrets.md).
+
+The CLI can also resolve a secret when you deploy, from your shell, a file or a command. Reference these in
+environment variables as `secret://NAME`, so the value never needs to be in the Compose file:
 
 ```yaml
 secrets:
