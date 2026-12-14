@@ -1,0 +1,72 @@
+# Certificates and TLS
+
+Caddy runs on every machine and gets a certificate for each hostname a service publishes with `/https` (see
+[Deploying apps](deploying-apps.md#ingress)). Certificates and ACME accounts are kept in the cluster store, their
+private keys sealed with the [cluster key](secrets.md#the-cluster-key), so one machine obtains a certificate and the
+others use it.
+
+## See the certificates
+
+```sh
+unpack caddy cert status        # what each machine serves for each hostname, and the last error
+unpack caddy cert ls            # the certificates in cluster storage
+```
+
+`unpack caddy cert status` asks every machine (`-m` picks some) for:
+
+- **the hostnames its Caddy serves over HTTPS**, from the config Caddy runs, including `x-caddy` sites;
+- **the certificate it serves** for each: the machine makes a TLS handshake with its own Caddy and reports the
+  issuer, expiry and SHA-256. `no` means Caddy has no certificate for it yet;
+- **its last attempt** to obtain or renew one, from its Caddy container's logs since the container started: when,
+  whether it succeeded, the error, and when Caddy retries.
+
+```
+HOSTNAME          MACHINE  SERVING       ISSUER                 EXPIRES                 LAST ATTEMPT
+app.example.com   node-1   3f2a9c1d0b7e  Let's Encrypt (R11)    2027-03-14 (3 months)   obtain succeeded 2 hours ago
+app.example.com   node-2   3f2a9c1d0b7e  Let's Encrypt (R11)    2027-03-14 (3 months)   -
+new.example.com   node-1   no            -                      -                       obtain failed 1 minute ago, retrying in 2 minutes: ...connection refused
+```
+
+A machine with no attempt loaded the certificate from cluster storage, which is normal: only the machine that wins
+the lock obtains it. Attempts are lost when the Caddy container is recreated, not when `unpackd` restarts. `-o json`
+gives the same as JSON.
+
+Common errors:
+
+| Error mentions | Usually means |
+|---|---|
+| `connection refused`, `timeout during connect` | The hostname's DNS doesn't point at a machine running Caddy, or port 80 isn't open to the internet |
+| `NXDOMAIN`, `no valid A records` | The hostname has no DNS record |
+| `rateLimited` | The CA's rate limit; use `letsencrypt-staging` while testing |
+| `CAA record` | A CAA record forbids the CA |
+
+## TLS settings
+
+```sh
+unpack caddy tls show
+unpack caddy tls set --email ops@example.com
+unpack caddy tls set --ca letsencrypt-staging
+unpack caddy tls set --ca https://ca.internal:14000/dir --ca-root root.pem
+unpack caddy tls set --clear
+```
+
+| Setting | Values |
+|---|---|
+| `--email` | The ACME account's email: the CA sends expiry warnings to it. Required for ZeroSSL |
+| `--ca` | `letsencrypt`, `letsencrypt-staging`, `zerossl`, the `https` URL of an ACME directory, or empty for Caddy's default: Let's Encrypt, with ZeroSSL as a fallback |
+| `--ca-root` | A file with PEM root certificates to trust for a directory URL, for a private or test CA. `-` reads stdin |
+
+Flags left out keep their value. A new `--ca` without `--ca-root` drops the root, since it belonged to the old
+directory.
+
+- The settings are stored in the cluster and go into the global options of every machine's Caddyfile within
+  seconds (`unpack caddy config` shows them).
+- **The caddy service's own Caddy config wins.** If its global options set `email`, `acme_ca`, `acme_ca_root`,
+  `acme_eab`, `cert_issuer` or `local_certs`, the settings aren't applied, and `unpack caddy tls show` says so.
+- A new CA is used for certificates obtained from then on. Caddy keeps serving the certificates it has until they're
+  due for renewal; certificates from different CAs are stored apart.
+
+## The cluster domain
+
+Services without a hostname get `<service>.<cluster domain>`. `unpack dns show` prints it and `unpack dns set`
+changes it; see [Deploying apps](deploying-apps.md#ingress).

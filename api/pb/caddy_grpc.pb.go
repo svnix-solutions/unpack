@@ -20,7 +20,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Caddy_GetConfig_FullMethodName = "/api.Caddy/GetConfig"
+	Caddy_GetConfig_FullMethodName            = "/api.Caddy/GetConfig"
+	Caddy_GetCertificateStatus_FullMethodName = "/api.Caddy/GetCertificateStatus"
+	Caddy_GetTLSSettings_FullMethodName       = "/api.Caddy/GetTLSSettings"
+	Caddy_SetTLSSettings_FullMethodName       = "/api.Caddy/SetTLSSettings"
 )
 
 // CaddyClient is the client API for Caddy service.
@@ -29,6 +32,14 @@ const (
 type CaddyClient interface {
 	// GetConfig retrieves the current Caddy configuration from the machine.
 	GetConfig(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetCaddyConfigResponse, error)
+	// GetCertificateStatus reports, for each hostname the machine's Caddy serves over HTTPS, the certificate it serves
+	// and its last attempt to obtain or renew one. Ask several machines to see each of them.
+	GetCertificateStatus(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CertificateStatusResponse, error)
+	// GetTLSSettings returns the cluster's TLS settings for Caddy.
+	GetTLSSettings(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CaddyTLSStatus, error)
+	// SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
+	// Machines apply them to Caddy within seconds.
+	SetTLSSettings(ctx context.Context, in *CaddyTLSSettings, opts ...grpc.CallOption) (*CaddyTLSStatus, error)
 }
 
 type caddyClient struct {
@@ -49,12 +60,50 @@ func (c *caddyClient) GetConfig(ctx context.Context, in *emptypb.Empty, opts ...
 	return out, nil
 }
 
+func (c *caddyClient) GetCertificateStatus(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CertificateStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CertificateStatusResponse)
+	err := c.cc.Invoke(ctx, Caddy_GetCertificateStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *caddyClient) GetTLSSettings(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CaddyTLSStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CaddyTLSStatus)
+	err := c.cc.Invoke(ctx, Caddy_GetTLSSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *caddyClient) SetTLSSettings(ctx context.Context, in *CaddyTLSSettings, opts ...grpc.CallOption) (*CaddyTLSStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CaddyTLSStatus)
+	err := c.cc.Invoke(ctx, Caddy_SetTLSSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CaddyServer is the server API for Caddy service.
 // All implementations must embed UnimplementedCaddyServer
 // for forward compatibility.
 type CaddyServer interface {
 	// GetConfig retrieves the current Caddy configuration from the machine.
 	GetConfig(context.Context, *emptypb.Empty) (*GetCaddyConfigResponse, error)
+	// GetCertificateStatus reports, for each hostname the machine's Caddy serves over HTTPS, the certificate it serves
+	// and its last attempt to obtain or renew one. Ask several machines to see each of them.
+	GetCertificateStatus(context.Context, *emptypb.Empty) (*CertificateStatusResponse, error)
+	// GetTLSSettings returns the cluster's TLS settings for Caddy.
+	GetTLSSettings(context.Context, *emptypb.Empty) (*CaddyTLSStatus, error)
+	// SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
+	// Machines apply them to Caddy within seconds.
+	SetTLSSettings(context.Context, *CaddyTLSSettings) (*CaddyTLSStatus, error)
 	mustEmbedUnimplementedCaddyServer()
 }
 
@@ -67,6 +116,15 @@ type UnimplementedCaddyServer struct{}
 
 func (UnimplementedCaddyServer) GetConfig(context.Context, *emptypb.Empty) (*GetCaddyConfigResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetConfig not implemented")
+}
+func (UnimplementedCaddyServer) GetCertificateStatus(context.Context, *emptypb.Empty) (*CertificateStatusResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetCertificateStatus not implemented")
+}
+func (UnimplementedCaddyServer) GetTLSSettings(context.Context, *emptypb.Empty) (*CaddyTLSStatus, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetTLSSettings not implemented")
+}
+func (UnimplementedCaddyServer) SetTLSSettings(context.Context, *CaddyTLSSettings) (*CaddyTLSStatus, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetTLSSettings not implemented")
 }
 func (UnimplementedCaddyServer) mustEmbedUnimplementedCaddyServer() {}
 func (UnimplementedCaddyServer) testEmbeddedByValue()               {}
@@ -107,6 +165,60 @@ func _Caddy_GetConfig_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Caddy_GetCertificateStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).GetCertificateStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_GetCertificateStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).GetCertificateStatus(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Caddy_GetTLSSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).GetTLSSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_GetTLSSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).GetTLSSettings(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Caddy_SetTLSSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CaddyTLSSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).SetTLSSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_SetTLSSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).SetTLSSettings(ctx, req.(*CaddyTLSSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Caddy_ServiceDesc is the grpc.ServiceDesc for Caddy service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -117,6 +229,18 @@ var Caddy_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetConfig",
 			Handler:    _Caddy_GetConfig_Handler,
+		},
+		{
+			MethodName: "GetCertificateStatus",
+			Handler:    _Caddy_GetCertificateStatus_Handler,
+		},
+		{
+			MethodName: "GetTLSSettings",
+			Handler:    _Caddy_GetTLSSettings_Handler,
+		},
+		{
+			MethodName: "SetTLSSettings",
+			Handler:    _Caddy_SetTLSSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

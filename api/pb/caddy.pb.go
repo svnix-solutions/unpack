@@ -86,18 +86,551 @@ func (x *GetCaddyConfigResponse) GetLastReconciliationError() string {
 	return ""
 }
 
+// CaddyTLSSettings are the cluster's settings for the certificates Caddy obtains with ACME. They go into the global
+// options of every machine's Caddyfile, unless the caddy service's own Caddy config sets its issuer, email or CA.
+type CaddyTLSSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Email for the ACME account: the CA sends expiry warnings to it. Required for ZeroSSL. Empty means none.
+	Email string `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
+	// The CA: empty for Caddy's default (Let's Encrypt, with ZeroSSL as a fallback), "letsencrypt",
+	// "letsencrypt-staging", "zerossl", or the https URL of an ACME directory.
+	Ca string `protobuf:"bytes,2,opt,name=ca,proto3" json:"ca,omitempty"`
+	// PEM root certificates to trust for the directory, only with a directory URL: for a private CA or a test one.
+	CaRoot        string `protobuf:"bytes,3,opt,name=ca_root,json=caRoot,proto3" json:"ca_root,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CaddyTLSSettings) Reset() {
+	*x = CaddyTLSSettings{}
+	mi := &file_api_pb_caddy_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CaddyTLSSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CaddyTLSSettings) ProtoMessage() {}
+
+func (x *CaddyTLSSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CaddyTLSSettings.ProtoReflect.Descriptor instead.
+func (*CaddyTLSSettings) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CaddyTLSSettings) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *CaddyTLSSettings) GetCa() string {
+	if x != nil {
+		return x.Ca
+	}
+	return ""
+}
+
+func (x *CaddyTLSSettings) GetCaRoot() string {
+	if x != nil {
+		return x.CaRoot
+	}
+	return ""
+}
+
+type CaddyTLSStatus struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Settings *CaddyTLSSettings      `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	// Global options in the caddy service's own Caddy config that set the issuer, email or CA. When there are any, they
+	// win and the settings aren't applied.
+	OverriddenBy []string `protobuf:"bytes,2,rep,name=overridden_by,json=overriddenBy,proto3" json:"overridden_by,omitempty"`
+	// The ACME directory the settings choose, empty for Caddy's default.
+	Directory     string `protobuf:"bytes,3,opt,name=directory,proto3" json:"directory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CaddyTLSStatus) Reset() {
+	*x = CaddyTLSStatus{}
+	mi := &file_api_pb_caddy_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CaddyTLSStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CaddyTLSStatus) ProtoMessage() {}
+
+func (x *CaddyTLSStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CaddyTLSStatus.ProtoReflect.Descriptor instead.
+func (*CaddyTLSStatus) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CaddyTLSStatus) GetSettings() *CaddyTLSSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *CaddyTLSStatus) GetOverriddenBy() []string {
+	if x != nil {
+		return x.OverriddenBy
+	}
+	return nil
+}
+
+func (x *CaddyTLSStatus) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+type CertificateStatusResponse struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	Messages      []*MachineCertificateStatus `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertificateStatusResponse) Reset() {
+	*x = CertificateStatusResponse{}
+	mi := &file_api_pb_caddy_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateStatusResponse) ProtoMessage() {}
+
+func (x *CertificateStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateStatusResponse.ProtoReflect.Descriptor instead.
+func (*CertificateStatusResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CertificateStatusResponse) GetMessages() []*MachineCertificateStatus {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+type MachineCertificateStatus struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Metadata  *Metadata              `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	Hostnames []*HostnameCertificate `protobuf:"bytes,2,rep,name=hostnames,proto3" json:"hostnames,omitempty"`
+	// Why there's nothing to report, such as Caddy not running on the machine. Empty otherwise.
+	Unavailable   string `protobuf:"bytes,3,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MachineCertificateStatus) Reset() {
+	*x = MachineCertificateStatus{}
+	mi := &file_api_pb_caddy_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MachineCertificateStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MachineCertificateStatus) ProtoMessage() {}
+
+func (x *MachineCertificateStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MachineCertificateStatus.ProtoReflect.Descriptor instead.
+func (*MachineCertificateStatus) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *MachineCertificateStatus) GetMetadata() *Metadata {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *MachineCertificateStatus) GetHostnames() []*HostnameCertificate {
+	if x != nil {
+		return x.Hostnames
+	}
+	return nil
+}
+
+func (x *MachineCertificateStatus) GetUnavailable() string {
+	if x != nil {
+		return x.Unavailable
+	}
+	return ""
+}
+
+type HostnameCertificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As Caddy's config has it, possibly a wildcard such as *.example.com.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// The certificate Caddy serves for it now, from a TLS handshake on the machine. Unset if none.
+	Served *ServedCertificate `protobuf:"bytes,2,opt,name=served,proto3" json:"served,omitempty"`
+	// Why the handshake failed, when served is unset.
+	ServeError string `protobuf:"bytes,3,opt,name=serve_error,json=serveError,proto3" json:"serve_error,omitempty"`
+	// The machine's last attempt to obtain or renew its certificate, from Caddy's logs since its container started.
+	// Unset if there was none: another machine may have obtained it, or it was loaded from storage.
+	LastAttempt   *CertificateAttempt `protobuf:"bytes,4,opt,name=last_attempt,json=lastAttempt,proto3" json:"last_attempt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostnameCertificate) Reset() {
+	*x = HostnameCertificate{}
+	mi := &file_api_pb_caddy_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostnameCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostnameCertificate) ProtoMessage() {}
+
+func (x *HostnameCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostnameCertificate.ProtoReflect.Descriptor instead.
+func (*HostnameCertificate) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *HostnameCertificate) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *HostnameCertificate) GetServed() *ServedCertificate {
+	if x != nil {
+		return x.Served
+	}
+	return nil
+}
+
+func (x *HostnameCertificate) GetServeError() string {
+	if x != nil {
+		return x.ServeError
+	}
+	return ""
+}
+
+func (x *HostnameCertificate) GetLastAttempt() *CertificateAttempt {
+	if x != nil {
+		return x.LastAttempt
+	}
+	return nil
+}
+
+type ServedCertificate struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Subject string                 `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
+	Names   []string               `protobuf:"bytes,2,rep,name=names,proto3" json:"names,omitempty"`
+	// The issuing CA's name, from the certificate.
+	Issuer    string                 `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	NotBefore *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
+	NotAfter  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
+	// SHA-256 of the certificate, hex.
+	Sha256        string `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServedCertificate) Reset() {
+	*x = ServedCertificate{}
+	mi := &file_api_pb_caddy_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServedCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServedCertificate) ProtoMessage() {}
+
+func (x *ServedCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServedCertificate.ProtoReflect.Descriptor instead.
+func (*ServedCertificate) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ServedCertificate) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *ServedCertificate) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+func (x *ServedCertificate) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *ServedCertificate) GetNotBefore() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotBefore
+	}
+	return nil
+}
+
+func (x *ServedCertificate) GetNotAfter() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotAfter
+	}
+	return nil
+}
+
+func (x *ServedCertificate) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type CertificateAttempt struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// When it started, or when its last result was logged.
+	Time *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	// A renewal rather than a first certificate.
+	Renewal bool `protobuf:"varint,2,opt,name=renewal,proto3" json:"renewal,omitempty"`
+	// Still going: no result yet.
+	InProgress bool `protobuf:"varint,3,opt,name=in_progress,json=inProgress,proto3" json:"in_progress,omitempty"`
+	// It got a certificate.
+	Succeeded bool `protobuf:"varint,4,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	// The last error, when it failed or is retrying.
+	Error string `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	// The issuer Caddy last tried, such as acme-v02.api.letsencrypt.org-directory.
+	Issuer string `protobuf:"bytes,6,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// When Caddy tries again, if it's retrying. Unset if it gave up or succeeded.
+	NextRetry     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_retry,json=nextRetry,proto3" json:"next_retry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertificateAttempt) Reset() {
+	*x = CertificateAttempt{}
+	mi := &file_api_pb_caddy_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateAttempt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateAttempt) ProtoMessage() {}
+
+func (x *CertificateAttempt) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_caddy_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateAttempt.ProtoReflect.Descriptor instead.
+func (*CertificateAttempt) Descriptor() ([]byte, []int) {
+	return file_api_pb_caddy_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CertificateAttempt) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
+
+func (x *CertificateAttempt) GetRenewal() bool {
+	if x != nil {
+		return x.Renewal
+	}
+	return false
+}
+
+func (x *CertificateAttempt) GetInProgress() bool {
+	if x != nil {
+		return x.InProgress
+	}
+	return false
+}
+
+func (x *CertificateAttempt) GetSucceeded() bool {
+	if x != nil {
+		return x.Succeeded
+	}
+	return false
+}
+
+func (x *CertificateAttempt) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *CertificateAttempt) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *CertificateAttempt) GetNextRetry() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextRetry
+	}
+	return nil
+}
+
 var File_api_pb_caddy_proto protoreflect.FileDescriptor
 
 const file_api_pb_caddy_proto_rawDesc = "" +
 	"\n" +
-	"\x12api/pb/caddy.proto\x12\x03api\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xaf\x01\n" +
+	"\x12api/pb/caddy.proto\x12\x03api\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13api/pb/common.proto\"\xaf\x01\n" +
 	"\x16GetCaddyConfigResponse\x12\x1c\n" +
 	"\tcaddyfile\x18\x01 \x01(\tR\tcaddyfile\x12;\n" +
 	"\vmodified_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"modifiedAt\x12:\n" +
-	"\x19last_reconciliation_error\x18\x03 \x01(\tR\x17lastReconciliationError2I\n" +
+	"\x19last_reconciliation_error\x18\x03 \x01(\tR\x17lastReconciliationError\"Q\n" +
+	"\x10CaddyTLSSettings\x12\x14\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\x12\x0e\n" +
+	"\x02ca\x18\x02 \x01(\tR\x02ca\x12\x17\n" +
+	"\aca_root\x18\x03 \x01(\tR\x06caRoot\"\x86\x01\n" +
+	"\x0eCaddyTLSStatus\x121\n" +
+	"\bsettings\x18\x01 \x01(\v2\x15.api.CaddyTLSSettingsR\bsettings\x12#\n" +
+	"\roverridden_by\x18\x02 \x03(\tR\foverriddenBy\x12\x1c\n" +
+	"\tdirectory\x18\x03 \x01(\tR\tdirectory\"V\n" +
+	"\x19CertificateStatusResponse\x129\n" +
+	"\bmessages\x18\x01 \x03(\v2\x1d.api.MachineCertificateStatusR\bmessages\"\x9f\x01\n" +
+	"\x18MachineCertificateStatus\x12)\n" +
+	"\bmetadata\x18\x01 \x01(\v2\r.api.MetadataR\bmetadata\x126\n" +
+	"\thostnames\x18\x02 \x03(\v2\x18.api.HostnameCertificateR\thostnames\x12 \n" +
+	"\vunavailable\x18\x03 \x01(\tR\vunavailable\"\xbe\x01\n" +
+	"\x13HostnameCertificate\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12.\n" +
+	"\x06served\x18\x02 \x01(\v2\x16.api.ServedCertificateR\x06served\x12\x1f\n" +
+	"\vserve_error\x18\x03 \x01(\tR\n" +
+	"serveError\x12:\n" +
+	"\flast_attempt\x18\x04 \x01(\v2\x17.api.CertificateAttemptR\vlastAttempt\"\xe7\x01\n" +
+	"\x11ServedCertificate\x12\x18\n" +
+	"\asubject\x18\x01 \x01(\tR\asubject\x12\x14\n" +
+	"\x05names\x18\x02 \x03(\tR\x05names\x12\x16\n" +
+	"\x06issuer\x18\x03 \x01(\tR\x06issuer\x129\n" +
+	"\n" +
+	"not_before\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\x127\n" +
+	"\tnot_after\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bnotAfter\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\"\x86\x02\n" +
+	"\x12CertificateAttempt\x12.\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x18\n" +
+	"\arenewal\x18\x02 \x01(\bR\arenewal\x12\x1f\n" +
+	"\vin_progress\x18\x03 \x01(\bR\n" +
+	"inProgress\x12\x1c\n" +
+	"\tsucceeded\x18\x04 \x01(\bR\tsucceeded\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12\x16\n" +
+	"\x06issuer\x18\x06 \x01(\tR\x06issuer\x129\n" +
+	"\n" +
+	"next_retry\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tnextRetry2\x96\x02\n" +
 	"\x05Caddy\x12@\n" +
-	"\tGetConfig\x12\x16.google.protobuf.Empty\x1a\x1b.api.GetCaddyConfigResponseB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
+	"\tGetConfig\x12\x16.google.protobuf.Empty\x1a\x1b.api.GetCaddyConfigResponse\x12N\n" +
+	"\x14GetCertificateStatus\x12\x16.google.protobuf.Empty\x1a\x1e.api.CertificateStatusResponse\x12=\n" +
+	"\x0eGetTLSSettings\x12\x16.google.protobuf.Empty\x1a\x13.api.CaddyTLSStatus\x12<\n" +
+	"\x0eSetTLSSettings\x12\x15.api.CaddyTLSSettings\x1a\x13.api.CaddyTLSStatusB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
 
 var (
 	file_api_pb_caddy_proto_rawDescOnce sync.Once
@@ -111,21 +644,45 @@ func file_api_pb_caddy_proto_rawDescGZIP() []byte {
 	return file_api_pb_caddy_proto_rawDescData
 }
 
-var file_api_pb_caddy_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_api_pb_caddy_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_api_pb_caddy_proto_goTypes = []any{
-	(*GetCaddyConfigResponse)(nil), // 0: api.GetCaddyConfigResponse
-	(*timestamppb.Timestamp)(nil),  // 1: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),          // 2: google.protobuf.Empty
+	(*GetCaddyConfigResponse)(nil),    // 0: api.GetCaddyConfigResponse
+	(*CaddyTLSSettings)(nil),          // 1: api.CaddyTLSSettings
+	(*CaddyTLSStatus)(nil),            // 2: api.CaddyTLSStatus
+	(*CertificateStatusResponse)(nil), // 3: api.CertificateStatusResponse
+	(*MachineCertificateStatus)(nil),  // 4: api.MachineCertificateStatus
+	(*HostnameCertificate)(nil),       // 5: api.HostnameCertificate
+	(*ServedCertificate)(nil),         // 6: api.ServedCertificate
+	(*CertificateAttempt)(nil),        // 7: api.CertificateAttempt
+	(*timestamppb.Timestamp)(nil),     // 8: google.protobuf.Timestamp
+	(*Metadata)(nil),                  // 9: api.Metadata
+	(*emptypb.Empty)(nil),             // 10: google.protobuf.Empty
 }
 var file_api_pb_caddy_proto_depIdxs = []int32{
-	1, // 0: api.GetCaddyConfigResponse.modified_at:type_name -> google.protobuf.Timestamp
-	2, // 1: api.Caddy.GetConfig:input_type -> google.protobuf.Empty
-	0, // 2: api.Caddy.GetConfig:output_type -> api.GetCaddyConfigResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	8,  // 0: api.GetCaddyConfigResponse.modified_at:type_name -> google.protobuf.Timestamp
+	1,  // 1: api.CaddyTLSStatus.settings:type_name -> api.CaddyTLSSettings
+	4,  // 2: api.CertificateStatusResponse.messages:type_name -> api.MachineCertificateStatus
+	9,  // 3: api.MachineCertificateStatus.metadata:type_name -> api.Metadata
+	5,  // 4: api.MachineCertificateStatus.hostnames:type_name -> api.HostnameCertificate
+	6,  // 5: api.HostnameCertificate.served:type_name -> api.ServedCertificate
+	7,  // 6: api.HostnameCertificate.last_attempt:type_name -> api.CertificateAttempt
+	8,  // 7: api.ServedCertificate.not_before:type_name -> google.protobuf.Timestamp
+	8,  // 8: api.ServedCertificate.not_after:type_name -> google.protobuf.Timestamp
+	8,  // 9: api.CertificateAttempt.time:type_name -> google.protobuf.Timestamp
+	8,  // 10: api.CertificateAttempt.next_retry:type_name -> google.protobuf.Timestamp
+	10, // 11: api.Caddy.GetConfig:input_type -> google.protobuf.Empty
+	10, // 12: api.Caddy.GetCertificateStatus:input_type -> google.protobuf.Empty
+	10, // 13: api.Caddy.GetTLSSettings:input_type -> google.protobuf.Empty
+	1,  // 14: api.Caddy.SetTLSSettings:input_type -> api.CaddyTLSSettings
+	0,  // 15: api.Caddy.GetConfig:output_type -> api.GetCaddyConfigResponse
+	3,  // 16: api.Caddy.GetCertificateStatus:output_type -> api.CertificateStatusResponse
+	2,  // 17: api.Caddy.GetTLSSettings:output_type -> api.CaddyTLSStatus
+	2,  // 18: api.Caddy.SetTLSSettings:output_type -> api.CaddyTLSStatus
+	15, // [15:19] is the sub-list for method output_type
+	11, // [11:15] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_caddy_proto_init() }
@@ -133,13 +690,14 @@ func file_api_pb_caddy_proto_init() {
 	if File_api_pb_caddy_proto != nil {
 		return
 	}
+	file_api_pb_common_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_caddy_proto_rawDesc), len(file_api_pb_caddy_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/fs"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/pkg/api"
@@ -51,6 +52,9 @@ type Controller struct {
 	lastStartedAt   string
 	lastGlobal      string
 	lastSavedBody   string
+	// tls are the cluster's TLS settings, and lastTLS those of the last loaded Caddyfile.
+	tls     *pb.CaddyTLSSettings
+	lastTLS *pb.CaddyTLSSettings
 }
 
 // containerFingerprint contains container identity and routing inputs that can change the generated Caddyfile.
@@ -115,6 +119,32 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 	c.log.Info("Subscribed to container changes in the cluster to generate Caddy configuration.")
 
+	tlsKV, err := c.store.Keyspace(TLSNamespace)
+	if err != nil {
+		return fmt.Errorf("open TLS settings keyspace: %w", err)
+	}
+	tlsStore := NewTLSStore(tlsKV)
+	// The TLS settings are also read on every periodic reconciliation, so a lost subscription only delays them: it's
+	// renewed then, and never stops the controller.
+	var tlsChanges <-chan store.KeyEvent
+	subscribeTLS := func() {
+		if _, ch, err := tlsKV.Subscribe(ctx, tlsSettingsKey, store.KeyspaceSubscribeOptions{}); err != nil {
+			c.log.Warn("Failed to subscribe to the cluster's TLS settings, will retry.", "err", err)
+		} else {
+			tlsChanges = ch
+		}
+	}
+	subscribeTLS()
+	loadTLS := func() {
+		s, err := tlsStore.Get(ctx)
+		if err != nil {
+			c.log.Error("Failed to read the cluster's TLS settings, keeping the previous ones.", "err", err)
+			return
+		}
+		c.tls = s
+	}
+	loadTLS()
+
 	var retryC <-chan time.Time
 	periodic := time.NewTicker(periodicReconciliationInterval)
 	defer periodic.Stop()
@@ -153,7 +183,20 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.log.Debug("Cluster containers changed, regenerating Caddy configuration.")
 
 			reconcile(true)
+		case ev, ok := <-tlsChanges:
+			if !ok || (ev.Err != nil && ev.Key == "") {
+				c.log.Warn("Subscription to the cluster's TLS settings ended, will renew it.")
+				tlsChanges = nil
+				continue
+			}
+			c.log.Info("Cluster TLS settings changed, regenerating Caddy configuration.")
+			loadTLS()
+			reconcile(true)
 		case <-periodic.C:
+			if tlsChanges == nil {
+				subscribeTLS()
+			}
+			loadTLS()
 			reconcile(true)
 		case <-retryC:
 			reconcile(false)
@@ -188,10 +231,21 @@ func filterHealthyContainers(containers []store.ContainerRecord) []store.Contain
 // and writes a bootstrap config only when the file is absent or already a bootstrap.
 func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []store.ContainerRecord) error {
 	caddyCtr := selectLocalCaddyContainer(containers, c.machineID)
+	if caddyCtr != nil && caddyCtr.State.Running {
+		c.service.WatchCaddyContainer(ctx, caddyCtr.ID)
+	} else {
+		c.service.WatchCaddyContainer(ctx, "")
+	}
 	if caddyCtr == nil {
 		// Caddy is not running locally which means there is no reliable source for the global config, skipping.
 		return nil
 	}
+
+	// Caddy reads the CA roots when it loads the config, including at its start from the saved Caddyfile.
+	if err := c.writeCARoot(); err != nil {
+		return err
+	}
+	c.generator.SetTLSSettings(c.tls)
 
 	saved, readErr := os.ReadFile(c.caddyfilePath)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -231,6 +285,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 		c.lastCaddyCtrID == caddyCtr.ID &&
 		c.lastStartedAt == caddyCtr.State.StartedAt &&
 		c.lastGlobal == caddyCtr.ServiceSpec.CaddyConfig() &&
+		equalTLS(c.lastTLS, c.tls) &&
 		slices.EqualFunc(fingerprint, c.lastFingerprint, containerFingerprint.Equal) {
 		// No changes to the inputs that affect the generated Caddyfile, so no reload is needed.
 		return nil
@@ -254,8 +309,27 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	c.lastStartedAt = caddyCtr.State.StartedAt
 	c.lastGlobal = caddyCtr.ServiceSpec.CaddyConfig()
 	c.lastSavedBody = caddyfileBody(caddyfile)
+	c.lastTLS = c.tls
 	c.log.Info("New Caddy configuration loaded into local Caddy instance.", "path", c.caddyfilePath)
 
+	return nil
+}
+
+// writeCARoot writes the CA roots of the TLS settings next to the Caddyfile, or removes the file when they have none.
+func (c *Controller) writeCARoot() error {
+	path := filepath.Join(filepath.Dir(c.caddyfilePath), caRootFile)
+	if c.tls == nil || c.tls.CaRoot == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove CA roots: %w", err)
+		}
+		return nil
+	}
+	if saved, err := os.ReadFile(path); err == nil && string(saved) == c.tls.CaRoot {
+		return nil
+	}
+	if err := c.publishFile(path, c.tls.CaRoot); err != nil {
+		return fmt.Errorf("write CA roots: %w", err)
+	}
 	return nil
 }
 
@@ -325,33 +399,37 @@ func (c *Controller) writeCaddyfileIfChanged(caddyfile string) error {
 	if err == nil && caddyfileBody(caddyfile) == caddyfileBody(string(saved)) {
 		return nil
 	}
+	return c.publishFile(c.caddyfilePath, caddyfile)
+}
 
-	dir := filepath.Dir(c.caddyfilePath)
-	tmp, err := os.CreateTemp(dir, ".Caddyfile-*")
+// publishFile replaces path with content atomically, readable by Caddy's group.
+func (c *Controller) publishFile(path, content string) error {
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
 	if err != nil {
-		return fmt.Errorf("create temporary Caddyfile: %w", err)
+		return fmt.Errorf("create temporary %s: %w", name, err)
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 
 	if err = tmp.Chmod(0o640); err != nil {
-		return fmt.Errorf("set temporary Caddyfile permissions: %w", err)
+		return fmt.Errorf("set temporary %s permissions: %w", name, err)
 	}
 	if err = fs.Chown(tmp.Name(), "", c.fileGroup); err != nil {
-		return fmt.Errorf("change owner of temporary Caddyfile: %w", err)
+		return fmt.Errorf("change owner of temporary %s: %w", name, err)
 	}
 
-	if _, err = tmp.WriteString(caddyfile); err != nil {
-		return fmt.Errorf("write temporary Caddyfile: %w", err)
+	if _, err = tmp.WriteString(content); err != nil {
+		return fmt.Errorf("write temporary %s: %w", name, err)
 	}
 	if err = tmp.Sync(); err != nil {
-		return fmt.Errorf("sync temporary Caddyfile: %w", err)
+		return fmt.Errorf("sync temporary %s: %w", name, err)
 	}
 	if err = tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary Caddyfile: %w", err)
+		return fmt.Errorf("close temporary %s: %w", name, err)
 	}
-	if err = os.Rename(tmp.Name(), c.caddyfilePath); err != nil {
-		return fmt.Errorf("replace Caddyfile '%s': %w", c.caddyfilePath, err)
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("replace '%s': %w", path, err)
 	}
 
 	return nil

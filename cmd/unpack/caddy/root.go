@@ -15,6 +15,7 @@ func NewRootCommand() *cobra.Command {
 		NewConfigCommand(),
 		NewDeployCommand(),
 		NewLogsCommand(),
+		NewTLSCommand(),
 	)
 	return cmd
 }

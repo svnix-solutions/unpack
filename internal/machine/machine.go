@@ -364,6 +364,15 @@ func NewMachine(config *Config) (*Machine, error) {
 		SecretValue:         m.secrets.Value,
 	})
 	caddyServer := caddyconfig.NewServer(m.caddyService)
+	caddyTLS, err := corroStore.Keyspace(caddyconfig.TLSNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for TLS settings: %w", err)
+	}
+	caddyServer.SetTLS(caddyconfig.NewTLSStore(caddyTLS), caddyconfig.CaddyServiceConfig(corroStore))
+	m.caddyService.SetCertificateSources(DefaultCaddyAdminSockPath,
+		func(ctx context.Context, containerID string) (<-chan api.LogEntry, error) {
+			return m.dockerService.ContainerLogs(ctx, containerID, api.ServiceLogsOptions{Follow: true})
+		})
 
 	caddyStore, err := corroStore.Keyspace(caddystorage.Namespace)
 	if err != nil {

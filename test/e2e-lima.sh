@@ -6,7 +6,7 @@
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
 # snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
 # sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
-# and checks the registry lockdown, join keys and shutdown.
+# gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -452,6 +452,122 @@ sh_ $EDGE_VM 'unpack alert channel rm oldhook
   for i in $(seq 15); do unpack secret rm e2e/db && break; sleep 2; done' >>"$S/secret-setup.log" 2>&1
 check "the service and the secret are removed" sh_ $EDGE_VM '! unpack ls 2>/dev/null | grep -q "^vault " &&
   ! unpack secret ls 2>/dev/null | grep -q "^e2e/db "'
+
+echo "== 6i. Certificates and TLS"
+# Caddy gets certificates from Pebble, a test ACME CA, on unpack-node1. Its challenge DNS server answers every name
+# with unpack-edge's address, except bad.e2e.test: an address nothing answers on. Pebble's own HTTPS certificate is
+# signed by a root made here, which the TLS settings trust. A second Pebble checks that a new CA is used for new
+# certificates while the old ones stay.
+NODE1=$(sh_ "$NODE1_VM" "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1")
+tlslog() { "$@" >>"$S/tls.log" 2>&1; }
+tlslog sh_ "$NODE1_VM" "set -e; sudo rm -rf /tmp/pebble; mkdir /tmp/pebble; cd /tmp/pebble
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=e2e-root \
+    -keyout root.key -out root.pem
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=pebble -keyout key.pem -out req.csr
+  printf 'subjectAltName=IP:$NODE1\n' >ext.cnf
+  openssl x509 -req -in req.csr -CA root.pem -CAkey root.key -CAcreateserial -days 2 -extfile ext.cnf -out cert.pem
+  for p in 14000 14001; do
+    printf '{\"pebble\":{\"listenAddress\":\"0.0.0.0:%s\",\"managementListenAddress\":\"0.0.0.0:%s\",\"certificate\":\"/certs/cert.pem\",\"privateKey\":\"/certs/key.pem\",\"httpPort\":80,\"tlsPort\":443,\"ocspResponderURL\":\"\",\"externalAccountBindingRequired\":false}}' \
+      \$p \$((p + 1000)) >pebble-\$p.json
+  done
+  chmod 644 *
+  sudo docker rm -f e2e-challtest e2e-pebble-14000 e2e-pebble-14001 >/dev/null 2>&1 || true
+  sudo docker run -d --name e2e-challtest --network host ghcr.io/letsencrypt/pebble-challtestsrv:latest \
+    -defaultIPv4 $EDGE -defaultIPv6 '' -http01 '' -https01 '' -tlsalpn01 '' -doh '' -dnsserver :8053 -management :8055
+  for p in 14000 14001; do
+    sudo docker run -d --name e2e-pebble-\$p --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 \
+      -v /tmp/pebble:/certs:ro ghcr.io/letsencrypt/pebble:latest -config /certs/pebble-\$p.json -dnsserver 127.0.0.1:8053
+  done
+  sleep 3
+  curl -fsS -d '{\"host\":\"bad.e2e.test\",\"addresses\":[\"192.0.2.1\"]}' http://127.0.0.1:8055/add-a"
+limactl copy "$NODE1_VM:/tmp/pebble/root.pem" "$S/pebble-root.pem" && limactl copy "$S/pebble-root.pem" "$EDGE_VM:/tmp/pebble-root.pem"
+check "Pebble answers with the root made for it" sh_ $EDGE_VM "curl -fsS --cacert /tmp/pebble-root.pem https://$NODE1:14000/dir >/dev/null"
+check "Caddy deploys on every machine" tlslog sh_ $EDGE_VM 'echo y | unpack caddy deploy'
+check "TLS settings are saved" tlslog sh_ $EDGE_VM "unpack caddy tls set --email e2e@example.com \
+  --ca https://$NODE1:14000/dir --ca-root /tmp/pebble-root.pem"
+sh_ $EDGE_VM 'unpack caddy tls show' >"$S/tls-show.txt" 2>&1
+check "and shown" sh -c "grep -q 'e2e@example.com' '$S/tls-show.txt' && grep -q 'https://$NODE1:14000/dir' '$S/tls-show.txt' &&
+  grep -q '1 certificate' '$S/tls-show.txt' && ! grep -q 'Not applied' '$S/tls-show.txt'"
+caddyfiles_have() {
+  for i in $(seq 30); do
+    ok=1
+    for vm in $VMS; do sh_ "$vm" "sudo grep -q '$1' /var/lib/unpack/caddy/Caddyfile" || ok=0; done
+    [ $ok = 1 ] && return 0
+    sleep 2
+  done
+  return 1
+}
+roots_written() {
+  for vm in $VMS; do sh_ "$vm" 'sudo grep -q BEGIN /var/lib/unpack/caddy/acme-ca-root.pem' || return 1; done
+}
+check "every machine's Caddyfile has them" caddyfiles_have "acme_ca https://$NODE1:14000/dir"
+check "and the root next to it" roots_written
+sh_ $EDGE_VM "cat >/tmp/certs-app.yaml <<'YAML'
+services:
+  certs:
+    image: traefik/whoami
+    x-ports:
+      - ok.e2e.test:80/https
+      - bad.e2e.test:80/https
+YAML
+unpack deploy -f /tmp/certs-app.yaml -y" >>"$S/tls.log" 2>&1
+# cert_status FILE: the status as JSON. cert_rows FILE HOST TEST prints how many rows for HOST pass TEST, a Python
+# expression of r, the row.
+cert_status() { sh_ $EDGE_VM 'unpack caddy cert status -o json 2>/dev/null' >"$1"; }
+cert_rows() {
+  python3 -c 'import json,sys; rows=json.load(open(sys.argv[1]))
+print(sum(1 for r in rows if r.get("hostname") == sys.argv[2] and eval(sys.argv[3])))' "$@" 2>/dev/null || echo 0
+}
+wait_rows() { # FILE HOST TEST N: wait up to 3 minutes for N rows
+  for i in $(seq 60); do
+    cert_status "$1"
+    [ "$(cert_rows "$1" "$2" "$3")" -ge "$4" ] && return 0
+    sleep 3
+  done
+  return 1
+}
+pebble1='r.get("served") and r["served"]["issuer"].startswith("Pebble")'
+wait_rows "$S/certs-1.json" ok.e2e.test "$pebble1" 3
+check "ok.e2e.test: every machine serves Pebble's certificate" test "$(cert_rows "$S/certs-1.json" ok.e2e.test "$pebble1")" = 3
+check "the same certificate everywhere" test "$(python3 -c 'import json,sys
+print(len({r["served"]["sha256"] for r in json.load(open(sys.argv[1])) if r.get("hostname") == "ok.e2e.test" and r.get("served")}))' "$S/certs-1.json")" = 1
+check "one machine obtained it, as its last attempt says" test "$(cert_rows "$S/certs-1.json" ok.e2e.test \
+  'r.get("lastAttempt") and r["lastAttempt"]["succeeded"]')" -ge 1
+check "HTTPS reaches the service" sh_ $EDGE_VM 'curl -fsSk -m 10 --resolve ok.e2e.test:443:127.0.0.1 https://ok.e2e.test/ | grep -q ^Hostname:'
+failed='r.get("lastAttempt") and r["lastAttempt"].get("error") and not r.get("served")'
+wait_rows "$S/certs-2.json" bad.e2e.test "$failed" 1
+check "bad.e2e.test: not served, with the CA's error" test "$(cert_rows "$S/certs-2.json" bad.e2e.test "$failed")" -ge 1
+sh_ $EDGE_VM 'unpack caddy cert status' >"$S/cert-status.txt" 2>&1
+check "the table shows both" sh -c "grep -q 'ok.e2e.test' '$S/cert-status.txt' && grep -q 'bad.e2e.test.*failed' '$S/cert-status.txt'"
+for vm in $VMS; do sh_ "$vm" 'sudo systemctl restart unpack'; done
+wait_rows "$S/certs-3.json" bad.e2e.test "$failed" 1
+check "the error is still there after unpackd restarts" test "$(cert_rows "$S/certs-3.json" bad.e2e.test "$failed")" -ge 1
+
+# A new CA: new certificates come from it, the existing one stays.
+old_issuer=$(python3 -c 'import json,sys
+print(next(r["served"]["issuer"] for r in json.load(open(sys.argv[1])) if r.get("hostname") == "ok.e2e.test" and r.get("served")))' "$S/certs-1.json")
+check "switch to the second Pebble" tlslog sh_ $EDGE_VM "unpack caddy tls set --ca https://$NODE1:14001/dir --ca-root /tmp/pebble-root.pem"
+check "every machine's Caddyfile follows" caddyfiles_have "acme_ca https://$NODE1:14001/dir"
+sh_ $EDGE_VM "sed -i 's/bad.e2e.test/new.e2e.test/' /tmp/certs-app.yaml && unpack deploy -f /tmp/certs-app.yaml -y" >>"$S/tls.log" 2>&1
+new_ca="r.get(\"served\") and r[\"served\"][\"issuer\"] != \"$old_issuer\""
+wait_rows "$S/certs-4.json" new.e2e.test "$new_ca" 3
+check "new.e2e.test comes from the second Pebble on every machine" test "$(cert_rows "$S/certs-4.json" new.e2e.test "$new_ca")" = 3
+check "ok.e2e.test keeps its certificate" test "$(cert_rows "$S/certs-4.json" ok.e2e.test "r.get(\"served\") and r[\"served\"][\"issuer\"] == \"$old_issuer\"")" = 3
+
+# The caddy service's own config wins over the settings.
+sh_ $EDGE_VM "printf '{\n\tstorage uncloud\n\temail own@example.com\n}\n' >/tmp/own.Caddyfile &&
+  echo y | unpack caddy deploy --caddyfile /tmp/own.Caddyfile" >>"$S/tls.log" 2>&1
+sh_ $EDGE_VM 'unpack caddy tls show' >"$S/tls-show-2.txt" 2>&1
+check "with its own email in the caddy service's config, show says the settings aren't applied" \
+  grep -q 'Not applied.*email' "$S/tls-show-2.txt"
+check "and the Caddyfiles have its email, not the settings" sh -c "$(declare -f sh_ caddyfiles_have)
+  VMS='$VMS'; caddyfiles_have 'email own@example.com' &&
+  ! limactl shell --workdir / $EDGE_VM sudo grep -q 'acme_ca https://$NODE1' /var/lib/unpack/caddy/Caddyfile"
+
+sh_ $EDGE_VM 'unpack rm certs; unpack caddy tls set --clear; unpack rm caddy' >>"$S/tls.log" 2>&1
+sh_ "$NODE1_VM" 'sudo docker rm -f e2e-challtest e2e-pebble-14000 e2e-pebble-14001' >/dev/null 2>&1
+check "Caddy and the test app are removed, and the settings cleared" sh_ $EDGE_VM '! unpack ls 2>/dev/null | grep -qE "^(caddy|certs) " &&
+  unpack caddy tls show 2>/dev/null | grep -q "Email: *none"'
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

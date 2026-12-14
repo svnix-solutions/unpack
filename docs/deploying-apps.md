@@ -76,7 +76,9 @@ services:
       }
 ```
 
-`unpack caddy config` shows the configuration Caddy runs with; `unpack caddy logs` shows its logs.
+`unpack caddy config` shows the configuration Caddy runs with; `unpack caddy logs` shows its logs. `unpack caddy cert status` shows the
+certificate each machine serves for each hostname and the last error getting one; `unpack caddy tls set` chooses
+the CA and the ACME email. See [Certificates and TLS](tls.md).
 
 ## Service discovery
 
