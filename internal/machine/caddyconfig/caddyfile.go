@@ -15,6 +15,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
@@ -71,6 +72,13 @@ type CaddyfileGenerator struct {
 	machineName string
 	validator   CaddyfileValidator
 	log         *slog.Logger
+	// tls are the cluster's TLS settings, added to the global options.
+	tls *pb.CaddyTLSSettings
+}
+
+// SetTLSSettings sets the cluster's TLS settings for the next Generate.
+func (g *CaddyfileGenerator) SetTLSSettings(s *pb.CaddyTLSSettings) {
+	g.tls = s
 }
 
 // CaddyfileValidator checks a candidate Caddyfile without loading it. Validate returns InvalidCaddyfileError only
@@ -165,7 +173,7 @@ func (g *CaddyfileGenerator) Generate(
 				caddyCtr.ShortID(), err)
 		}
 		caddyfileCandidate := fmt.Sprintf("# User-defined global config from service '%s'.\n%s\n\n%s",
-			caddyCtr.ServiceName(), renderedConfig, caddyfile)
+			caddyCtr.ServiceName(), applyTLSSettings(renderedConfig, g.tls), caddyfile)
 		if !bootstrap && g.validator != nil {
 			if err = g.validator.Validate(ctx, caddyfileCandidate); err != nil {
 				return "", fmt.Errorf("validate user-defined global Caddy config from Caddy container %s: %w",
@@ -173,6 +181,8 @@ func (g *CaddyfileGenerator) Generate(
 			}
 		}
 		caddyfile = caddyfileCandidate
+	} else if global := applyTLSSettings("", g.tls); global != "" {
+		caddyfile = global + "\n" + caddyfile
 	}
 
 	if bootstrap {

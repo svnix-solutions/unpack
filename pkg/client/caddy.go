@@ -392,3 +392,24 @@ func mustNewConstraint(constraint string) *semver.Constraints {
 	}
 	return c
 }
+
+// CertificateStatus asks machines for the hostnames their Caddy serves over HTTPS, the certificate each is served
+// with and the machine's last attempt to obtain or renew it. Empty machines means every machine. A machine that
+// can't answer has only its metadata, with the error.
+func (c *CaddyClient) CertificateStatus(ctx context.Context, machines []string) ([]*pb.MachineCertificateStatus, error) {
+	resp, err := c.grpc.GetCertificateStatus(ProxyMachinesContext(ctx, machines), &emptypb.Empty{})
+	if err != nil {
+		return nil, fmt.Errorf("get certificate status: %w", err)
+	}
+	return resp.Messages, nil
+}
+
+// TLSSettings returns the cluster's TLS settings for Caddy.
+func (c *CaddyClient) TLSSettings(ctx context.Context) (*pb.CaddyTLSStatus, error) {
+	return c.grpc.GetTLSSettings(ctx, &emptypb.Empty{})
+}
+
+// SetTLSSettings replaces the cluster's TLS settings for Caddy. Machines apply them within seconds.
+func (c *CaddyClient) SetTLSSettings(ctx context.Context, s *pb.CaddyTLSSettings) (*pb.CaddyTLSStatus, error) {
+	return c.grpc.SetTLSSettings(ctx, s)
+}

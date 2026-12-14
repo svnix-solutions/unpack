@@ -1,6 +1,7 @@
 package caddyconfig
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,11 +14,26 @@ type Service struct {
 	configDir               string
 	mu                      sync.RWMutex
 	lastReconciliationError error
+
+	// admin is the local Caddy's admin API, and httpsAddr where it serves HTTPS, for the certificate status.
+	admin     *CaddyAdminClient
+	httpsAddr string
+	// logs follows the local Caddy container's logs, nil if they can't be read.
+	logs     LogSource
+	attempts attempts
+	stopLogs context.CancelFunc
 }
 
 // NewService creates a new Service instance with the specified Caddy configuration directory.
 func NewService(configDir string) *Service {
-	return &Service{configDir: configDir}
+	return &Service{configDir: configDir, httpsAddr: "127.0.0.1:443", attempts: attempts{byHost: map[string]*attempt{}}}
+}
+
+// SetCertificateSources sets where the certificate status comes from: the local Caddy's admin socket and the logs of
+// its container.
+func (s *Service) SetCertificateSources(adminSock string, logs LogSource) {
+	s.admin = NewCaddyAdminClient(adminSock)
+	s.logs = logs
 }
 
 // Caddyfile retrieves the saved Caddyfile from the machine's config directory. The saved file may differ from the

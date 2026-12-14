@@ -6,10 +6,19 @@ option go_package = "github.com/psviderski/uncloud/api/pb";
 
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
+import "api/pb/common.proto";
 
 service Caddy {
   // GetConfig retrieves the current Caddy configuration from the machine.
   rpc GetConfig(google.protobuf.Empty) returns (GetCaddyConfigResponse);
+  // GetCertificateStatus reports, for each hostname the machine's Caddy serves over HTTPS, the certificate it serves
+  // and its last attempt to obtain or renew one. Ask several machines to see each of them.
+  rpc GetCertificateStatus(google.protobuf.Empty) returns (CertificateStatusResponse);
+  // GetTLSSettings returns the cluster's TLS settings for Caddy.
+  rpc GetTLSSettings(google.protobuf.Empty) returns (CaddyTLSStatus);
+  // SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
+  // Machines apply them to Caddy within seconds.
+  rpc SetTLSSettings(CaddyTLSSettings) returns (CaddyTLSStatus);
 }
 
 message GetCaddyConfigResponse {
@@ -19,4 +28,76 @@ message GetCaddyConfigResponse {
   google.protobuf.Timestamp modified_at = 2;
   // Error from the latest unsuccessful reconciliation attempt.
   string last_reconciliation_error = 3;
+}
+
+// CaddyTLSSettings are the cluster's settings for the certificates Caddy obtains with ACME. They go into the global
+// options of every machine's Caddyfile, unless the caddy service's own Caddy config sets its issuer, email or CA.
+message CaddyTLSSettings {
+  // Email for the ACME account: the CA sends expiry warnings to it. Required for ZeroSSL. Empty means none.
+  string email = 1;
+  // The CA: empty for Caddy's default (Let's Encrypt, with ZeroSSL as a fallback), "letsencrypt",
+  // "letsencrypt-staging", "zerossl", or the https URL of an ACME directory.
+  string ca = 2;
+  // PEM root certificates to trust for the directory, only with a directory URL: for a private CA or a test one.
+  string ca_root = 3;
+}
+
+message CaddyTLSStatus {
+  CaddyTLSSettings settings = 1;
+  // Global options in the caddy service's own Caddy config that set the issuer, email or CA. When there are any, they
+  // win and the settings aren't applied.
+  repeated string overridden_by = 2;
+  // The ACME directory the settings choose, empty for Caddy's default.
+  string directory = 3;
+}
+
+message CertificateStatusResponse {
+  repeated MachineCertificateStatus messages = 1;
+}
+
+message MachineCertificateStatus {
+  Metadata metadata = 1;
+  repeated HostnameCertificate hostnames = 2;
+  // Why there's nothing to report, such as Caddy not running on the machine. Empty otherwise.
+  string unavailable = 3;
+}
+
+message HostnameCertificate {
+  // As Caddy's config has it, possibly a wildcard such as *.example.com.
+  string hostname = 1;
+  // The certificate Caddy serves for it now, from a TLS handshake on the machine. Unset if none.
+  ServedCertificate served = 2;
+  // Why the handshake failed, when served is unset.
+  string serve_error = 3;
+  // The machine's last attempt to obtain or renew its certificate, from Caddy's logs since its container started.
+  // Unset if there was none: another machine may have obtained it, or it was loaded from storage.
+  CertificateAttempt last_attempt = 4;
+}
+
+message ServedCertificate {
+  string subject = 1;
+  repeated string names = 2;
+  // The issuing CA's name, from the certificate.
+  string issuer = 3;
+  google.protobuf.Timestamp not_before = 4;
+  google.protobuf.Timestamp not_after = 5;
+  // SHA-256 of the certificate, hex.
+  string sha256 = 6;
+}
+
+message CertificateAttempt {
+  // When it started, or when its last result was logged.
+  google.protobuf.Timestamp time = 1;
+  // A renewal rather than a first certificate.
+  bool renewal = 2;
+  // Still going: no result yet.
+  bool in_progress = 3;
+  // It got a certificate.
+  bool succeeded = 4;
+  // The last error, when it failed or is retrying.
+  string error = 5;
+  // The issuer Caddy last tried, such as acme-v02.api.letsencrypt.org-directory.
+  string issuer = 6;
+  // When Caddy tries again, if it's retrying. Unset if it gave up or succeeded.
+  google.protobuf.Timestamp next_retry = 7;
 }
