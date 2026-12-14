@@ -500,17 +500,31 @@ func (s *Server) ListChannels(ctx context.Context, _ *emptypb.Empty) (*pb.ListAl
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read channels: %v", err)
 	}
-	return &pb.ListAlertChannelsResponse{Channels: sortedChannels(channels)}, nil
+	out := sortedChannels(channels)
+	for i, c := range out {
+		out[i] = redactChannel(c)
+	}
+	return &pb.ListAlertChannelsResponse{Channels: out}, nil
+}
+
+// storedChannel returns the stored channel named name, or nil.
+func (s *Server) storedChannel(ctx context.Context, name string) *pb.AlertChannel {
+	c := &pb.AlertChannel{}
+	if err := s.settings.load(ctx, channelPrefix+name, c); err != nil || c.Name == "" {
+		return nil
+	}
+	return c
 }
 
 func (s *Server) PutChannel(ctx context.Context, req *pb.AlertChannel) (*pb.AlertChannel, error) {
+	keepSecret(req, s.storedChannel(ctx, req.Name))
 	if err := validateChannel(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	if err := s.settings.save(ctx, channelPrefix+req.Name, req); err != nil {
 		return nil, status.Errorf(codes.Internal, "store channel: %v", err)
 	}
-	return req, nil
+	return redactChannel(req), nil
 }
 
 func (s *Server) RemoveChannel(ctx context.Context, req *pb.RemoveAlertChannelRequest) (*emptypb.Empty, error) {
@@ -527,6 +541,7 @@ func (s *Server) RemoveChannel(ctx context.Context, req *pb.RemoveAlertChannelRe
 }
 
 func (s *Server) TestChannel(ctx context.Context, req *pb.AlertChannel) (*emptypb.Empty, error) {
+	keepSecret(req, s.storedChannel(ctx, req.Name))
 	if err := validateChannel(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}

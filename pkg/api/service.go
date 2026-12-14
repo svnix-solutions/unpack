@@ -325,6 +325,13 @@ type ContainerSpec struct {
 	// ConfigMounts specifies how configs are mounted into the container filesystem.
 	// Each mount references a config defined in ServiceSpec.Configs.
 	ConfigMounts []ConfigMount
+	// SecretMounts mounts cluster secrets into the container as files.
+	SecretMounts []SecretMount `json:",omitempty"`
+	// SecretEnv sets environment variables to the values of cluster secrets: variable name -> secret name.
+	SecretEnv map[string]string `json:",omitempty"`
+	// Secrets lists the cluster secrets the container uses, with the revisions it was deployed with. The client fills
+	// it in at deploy time. The machine reads each secret's current value when it creates the container.
+	Secrets []SecretRef `json:",omitempty"`
 	// Volumes is list of data volumes to mount into the container.
 	// TODO(lhf): delete all usage, has been replaced with []VolumeMounts.
 	Volumes []string
@@ -359,6 +366,9 @@ func (s *ContainerSpec) Validate() error {
 			return fmt.Errorf("invalid volume mount: %w", err)
 		}
 	}
+	if err := s.validateSecrets(); err != nil {
+		return fmt.Errorf("invalid secrets: %w", err)
+	}
 
 	return nil
 }
@@ -378,6 +388,10 @@ func (s *ContainerSpec) Equals(spec ContainerSpec) bool {
 	// Config mounts
 	sortConfigMounts(orig.ConfigMounts)
 	sortConfigMounts(spec.ConfigMounts)
+
+	// Secrets
+	sortSecrets(&orig)
+	sortSecrets(&spec)
 
 	return cmp.Equal(orig, spec, cmpopts.EquateEmpty())
 }
@@ -432,6 +446,14 @@ func (s *ContainerSpec) Clone() ContainerSpec {
 			spec.ConfigMounts[i] = cm.Clone()
 		}
 	}
+	if s.SecretMounts != nil {
+		spec.SecretMounts = make([]SecretMount, len(s.SecretMounts))
+		for i, m := range s.SecretMounts {
+			spec.SecretMounts[i] = m.Clone()
+		}
+	}
+	spec.SecretEnv = maps.Clone(s.SecretEnv)
+	spec.Secrets = slices.Clone(s.Secrets)
 	if s.Sysctls != nil {
 		spec.Sysctls = make(map[string]string, len(s.Sysctls))
 		maps.Copy(spec.Sysctls, s.Sysctls)
@@ -737,4 +759,13 @@ func machineContainerFromProto(sc *pb.Service_Container) (MachineServiceContaine
 		MachineID: sc.MachineId,
 		Container: ServiceContainer{Container: c},
 	}, nil
+}
+
+func sortSecrets(s *ContainerSpec) {
+	slices.SortFunc(s.SecretMounts, func(a, b SecretMount) int {
+		return strings.Compare(a.Path(), b.Path())
+	})
+	slices.SortFunc(s.Secrets, func(a, b SecretRef) int {
+		return strings.Compare(a.Name, b.Name)
+	})
 }

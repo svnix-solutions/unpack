@@ -5,7 +5,8 @@
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
 # snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
-# sends alerts to a webhook and by email, and checks the registry lockdown, join keys and shutdown.
+# sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
+# and checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -352,6 +353,99 @@ sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty con
   unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail
   unpack alert channel rm discord; unpack alert channel rm teams; unpack alert channel rm telegram' \
   >>"$S/alert-setup.log" 2>&1
+
+echo "== 6h. Secrets"
+# Every machine holds the same cluster key. A secret is sealed in the cluster store, and a global service gets it on
+# each machine as a file and an environment variable. Then a new value, a redeploy, and credentials stored unsealed
+# (as an older version did) being sealed after the daemons restart.
+store() { sh_ "$1" "sudo python3 /tmp/unpack/test/corro_store.py $2"; }
+key_id() { sh_ "$1" 'sudo python3 -c "import json; print(json.load(open(\"/var/lib/unpack/cluster.key\"))[\"id\"])"'; }
+ids=""
+for vm in $VMS; do ids="$ids $(key_id "$vm")"; done
+check "every machine has the cluster key file, mode 600" sh -c "for vm in $VMS; do
+  limactl shell --workdir / \$vm sudo stat -c %a /var/lib/unpack/cluster.key | grep -qx 600 || exit 1; done"
+check "it's the same key everywhere ($ids)" test "$(echo $ids | tr ' ' '\n' | sort -u | wc -l | tr -d ' ')" = 1
+for i in $(seq 30); do
+  sh_ $EDGE_VM 'unpack secret ls' >"$S/secret-ls-0.txt" 2>&1
+  grep -q "Waiting for" "$S/secret-ls-0.txt" || break
+  sleep 2
+done
+check "secrets can be stored: no machine is waiting for the key" sh -c "! grep -q 'Waiting for' '$S/secret-ls-0.txt'"
+check "store a secret" quiet sh_ $EDGE_VM 'printf %s e2e-db-value-1 | unpack secret set e2e/db'
+store $EDGE_VM 'get secrets:value/e2e/db' >"$S/secret-raw.txt" 2>&1
+check "it's sealed in the cluster store" sh -c "grep -q unpack-sealed:v1: '$S/secret-raw.txt' &&
+  ! grep -q e2e-db-value '$S/secret-raw.txt'"
+check "no machine's store files contain the value" sh -c "for vm in $VMS; do
+  limactl shell --workdir / \$vm sudo grep -rqa e2e-db-value /var/lib/unpack/corrosion && exit 1; done; true"
+sh_ $EDGE_VM "cat >/tmp/secrets-app.yaml <<'YAML'
+services:
+  vault:
+    image: busybox:1.37
+    command: [sleep, '86400']
+    deploy:
+      mode: global
+    environment:
+      DB_PASSWORD: secret://db
+    secrets:
+      - db
+      - source: db
+        target: /etc/app/db.txt
+        uid: '1234'
+        mode: 0440
+secrets:
+  db:
+    external: true
+    name: e2e/db
+YAML"
+check "deploy a global service that uses it" quiet sh_ $EDGE_VM 'unpack deploy -f /tmp/secrets-app.yaml -y'
+# in_vault VM CMD runs CMD in the vault container on VM.
+in_vault() { sh_ "$1" "sudo docker exec \$(sudo docker ps -qf name=vault) sh -c '$2'"; }
+for vm in $VMS; do
+  check "$vm: the file and the variable have the value" test "$(in_vault "$vm" 'cat /run/secrets/db; echo -n /; printenv DB_PASSWORD')" = \
+    "e2e-db-value-1/e2e-db-value-1"
+done
+check "the files' owners and modes" test "$(in_vault $EDGE_VM 'stat -c %u:%a /run/secrets/db /etc/app/db.txt | tr "\n" " "')" = \
+  "0:400 1234:440 "
+sh_ $EDGE_VM 'unpack secret ls' >"$S/secret-ls-1.txt" 2>&1
+check "secret ls: used by vault, no value shown" sh -c "grep 'e2e/db' '$S/secret-ls-1.txt' | grep -q 'vault' &&
+  ! grep -q 'needs redeploy\|e2e-db-value' '$S/secret-ls-1.txt'"
+check "a new value" quiet sh_ $EDGE_VM 'printf %s e2e-db-value-2 | unpack secret set e2e/db'
+sh_ $EDGE_VM 'unpack secret ls' >"$S/secret-ls-2.txt" 2>&1
+check "secret ls: vault needs a redeploy" grep -q 'vault (needs redeploy)' "$S/secret-ls-2.txt"
+check "the running containers keep the old value" test "$(in_vault $EDGE_VM 'cat /run/secrets/db')" = e2e-db-value-1
+check "redeploy" quiet sh_ $EDGE_VM 'unpack deploy -f /tmp/secrets-app.yaml -y'
+for vm in $VMS; do
+  check "$vm: the new value" test "$(in_vault "$vm" 'cat /run/secrets/db; echo -n /; printenv DB_PASSWORD')" = \
+    "e2e-db-value-2/e2e-db-value-2"
+done
+sh_ $EDGE_VM 'unpack secret ls' >"$S/secret-ls-3.txt" 2>&1
+check "secret ls: up to date" sh -c "grep -q vault '$S/secret-ls-3.txt' && ! grep -q 'needs redeploy' '$S/secret-ls-3.txt'"
+check "a secret in use isn't deleted" sh_ $EDGE_VM '! unpack secret rm e2e/db 2>/dev/null'
+sh_ $EDGE_VM "sed 's|name: e2e/db|name: e2e/missing|' /tmp/secrets-app.yaml >/tmp/missing.yaml
+  unpack deploy -f /tmp/missing.yaml -y; echo exit=\$?" >"$S/secret-missing.txt" 2>&1
+check "a deploy that needs a missing secret fails, and says which" sh -c "! grep -q exit=0 '$S/secret-missing.txt' &&
+  grep -q \"e2e/missing', which isn't stored in the cluster\" '$S/secret-missing.txt'"
+# Credentials an older version stored as they are: a channel, written straight into the cluster store.
+plain='{"name":"oldhook","webhook":{"url":"http://192.0.2.1/x","secret":"e2e-plain-secret"}}'
+check "store an unsealed channel, as before" store $EDGE_VM "put alerts:channel/oldhook '$plain'"
+check "it reads, unsealed" sh_ $EDGE_VM 'unpack alert channel ls | grep -q oldhook'
+for vm in $VMS; do sh_ "$vm" 'sudo systemctl restart unpack'; done
+for i in $(seq 60); do
+  test "$(sh_ $EDGE_VM 'unpack machine ls 2>/dev/null' | grep -c ' Up ')" = 3 &&
+    store $EDGE_VM 'get alerts:channel/oldhook' 2>/dev/null | grep -q unpack-sealed:v1: && break
+  sleep 3
+done
+store $EDGE_VM 'get alerts:channel/oldhook' >"$S/oldhook-raw.txt" 2>&1
+check "after the restart, the leader sealed it" sh -c "grep -q unpack-sealed:v1: '$S/oldhook-raw.txt' &&
+  ! grep -q e2e-plain-secret '$S/oldhook-raw.txt'"
+sh_ $EDGE_VM 'unpack alert channel ls' >"$S/channel-ls.txt" 2>&1
+check "it still reads, without its secret" sh -c "grep -q oldhook '$S/channel-ls.txt' &&
+  ! grep -q e2e-plain-secret '$S/channel-ls.txt'"
+store $EDGE_VM 'get snapshots:target/s3' >"$S/target-raw.txt" 2>&1
+check "the snapshot target's credentials are sealed too" sh -c "grep -q unpack-sealed:v1: '$S/target-raw.txt' &&
+  ! grep -q e2e-secret-key '$S/target-raw.txt'"
+check "the service still has its secret after the restarts" test "$(in_vault $EDGE_VM 'cat /run/secrets/db')" = e2e-db-value-2
+sh_ $EDGE_VM 'unpack alert channel rm oldhook; unpack service rm vault; unpack secret rm e2e/db' >>"$S/secret-setup.log" 2>&1
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'

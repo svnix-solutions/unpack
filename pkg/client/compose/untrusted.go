@@ -32,8 +32,8 @@ type UntrustedOptions struct {
 // Unlike LoadProject, it never reads this process's environment or a file on this machine, and never runs a command.
 // It refuses everything that would: 'include', 'extends' from another file, 'env_file', 'label_file', 'build',
 // secrets and configs from a 'file', and secrets from a command ('x-command' or a 'driver'). Image tag templates are
-// refused too, as they read a local git repo. Warnings about features Unpack doesn't support are returned rather than
-// printed.
+// refused too, as they read a local git repo. Cluster secrets ('external: true') are allowed: the machine that starts
+// a container reads them. Warnings about features Unpack doesn't support are returned rather than printed.
 //
 // What the file does on the cluster, such as bind-mounting a machine's directory, is not limited.
 func LoadUntrustedProject(
@@ -216,7 +216,7 @@ func checkUntrustedProject(project *types.Project) error {
 	}
 	for name, secret := range project.Secrets {
 		if secret.File != "" || secret.Driver != "" {
-			return fmt.Errorf("secret '%s': only 'environment' secrets are allowed here", name)
+			return fmt.Errorf("secret '%s': only 'environment' and 'external' (cluster) secrets are allowed here", name)
 		}
 	}
 	for name, config := range project.Configs {

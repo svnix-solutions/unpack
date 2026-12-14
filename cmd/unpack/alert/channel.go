@@ -22,7 +22,7 @@ func newChannelCommand() *cobra.Command {
 		Long: `Where notifications go: webhooks, Slack, email, Discord, Teams and Telegram.
 
 Adding a channel sends a test notification first, from the machine you're connected to; the channel is saved only
-if it arrives. Channels and their secrets are kept in the cluster store, so every machine can send.`,
+if it arrives. Channels are kept in the cluster store with their secrets sealed, so every machine can send.`,
 	}
 
 	var opts channelOptions

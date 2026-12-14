@@ -277,8 +277,8 @@ secrets:
   db_password:
     file: ./secret.txt
 `,
-			warnCount:    3,
-			warnContains: []string{"dns", "links", "secrets"},
+			warnCount:    2,
+			warnContains: []string{"dns", "links"},
 		},
 		{
 			name: "supported networks",
@@ -480,17 +480,24 @@ func TestLoadProject_Secrets(t *testing.T) {
 			errContains: "cannot also define 'file' or 'environment'",
 		},
 		{
-			name:        "external not supported",
-			secret:      "    external: true",
-			errContains: "external secrets are not supported",
-		},
-		{
 			name: "external with exec driver not supported",
 			secret: `    driver: exec
     driver_opts:
       command: printf abc
     external: true`,
-			errContains: "external secrets are not supported",
+			errContains: "an external secret is stored in the cluster, so it can't have 'driver'",
+		},
+		{
+			name: "external with environment not supported",
+			secret: `    environment: SOME_VAR
+    external: true`,
+			errContains: "can't have 'environment'",
+		},
+		{
+			name: "external with invalid name",
+			secret: `    external: true
+    name: ../token`,
+			errContains: "invalid secret name",
 		},
 		{
 			name: "file and environment mutually exclusive",

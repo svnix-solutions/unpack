@@ -30,6 +30,19 @@ real on it.
 `unpackd` adds an `UNPACK-INPUT` chain to iptables for the WireGuard, API, gossip and registry rules. It
 doesn't install a default-deny firewall: anything else listening on the host stays reachable as before.
 
+## Secrets and stored credentials
+
+Secrets, and the credentials of snapshot targets, alert channels and Caddy's private keys, are sealed with the
+cluster key before they go into the cluster store (see [Secrets](secrets.md)). The key is a file on each machine
+(`/var/lib/unpack/cluster.key`, mode 0600) and never enters the cluster store, so the store's data, gossip and
+backups of it don't reveal them.
+
+- Any machine of the cluster can ask another for the key over the machine API, as it can already control the
+  cluster. Root on a machine, or anyone with access to the API socket, can read the key and every secret.
+- A container gets only the secrets its service declares. Environment variables are visible with `docker inspect`
+  on its machine; files are written into the container's filesystem on that machine's disk.
+- `configs:` contents are stored as they are.
+
 ## Image registry
 
 The embedded registry has no authentication, so it must not be reachable from containers: a container could

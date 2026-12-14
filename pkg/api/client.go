@@ -36,6 +36,13 @@ type ContainerClient interface {
 	) error
 }
 
+// SecretClient reads the cluster secrets' revisions, which deployments record in the specs of containers that use
+// them.
+type SecretClient interface {
+	// SecretRevisions returns the current revision of every cluster secret, by name.
+	SecretRevisions(ctx context.Context) (map[string]string, error)
+}
+
 type DNSClient interface {
 	GetDomain(ctx context.Context) (ClusterDomain, error)
 }
