@@ -445,7 +445,13 @@ store $EDGE_VM 'get snapshots:target/s3' >"$S/target-raw.txt" 2>&1
 check "the snapshot target's credentials are sealed too" sh -c "grep -q unpack-sealed:v1: '$S/target-raw.txt' &&
   ! grep -q e2e-secret-key '$S/target-raw.txt'"
 check "the service still has its secret after the restarts" test "$(in_vault $EDGE_VM 'cat /run/secrets/db')" = e2e-db-value-2
-sh_ $EDGE_VM 'unpack alert channel rm oldhook; unpack service rm vault; unpack secret rm e2e/db' >>"$S/secret-setup.log" 2>&1
+# After the restarts, a machine's API may answer a little later than it shows as up: retry until the service is gone
+# from every machine. The secret is unused only once the cluster store has caught up.
+sh_ $EDGE_VM 'unpack alert channel rm oldhook
+  for i in $(seq 30); do unpack service rm vault; unpack ls 2>/dev/null | grep -q "^vault " || break; sleep 2; done
+  for i in $(seq 15); do unpack secret rm e2e/db && break; sleep 2; done' >>"$S/secret-setup.log" 2>&1
+check "the service and the secret are removed" sh_ $EDGE_VM '! unpack ls 2>/dev/null | grep -q "^vault " &&
+  ! unpack secret ls 2>/dev/null | grep -q "^e2e/db "'
 
 echo "== 7. Security"
 check "registry: machine to remote machine allowed" sh_ $EDGE_VM 'curl -fsS -m 5 -o /dev/null http://10.210.1.1:51500/v2/'
