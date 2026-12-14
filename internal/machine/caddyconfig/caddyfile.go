@@ -53,6 +53,8 @@ http://{{$hostname}} {
 {{- range $hostname, $upstreams := .HTTPSHostUpstreams}}
 
 https://{{$hostname}} {
+{{- with index $.HTTPSHostTLS $hostname}}
+	{{.}}{{end}}
 	reverse_proxy {{join $upstreams " "}} {
 		import common_proxy
 	}
@@ -74,11 +76,40 @@ type CaddyfileGenerator struct {
 	log         *slog.Logger
 	// tls are the cluster's TLS settings, added to the global options.
 	tls *pb.CaddyTLSSettings
+	// certs are the uploaded certificates, served for the hostnames they cover.
+	certs []UploadedCert
+	// now returns the time, to skip expired certificates.
+	now func() time.Time
+	// issuerOverridden is set while the caddy service's own config sets issuer options, which win.
+	issuerOverridden bool
 }
 
 // SetTLSSettings sets the cluster's TLS settings for the next Generate.
 func (g *CaddyfileGenerator) SetTLSSettings(s *pb.CaddyTLSSettings) {
 	g.tls = s
+}
+
+// SetUploadedCerts sets the uploaded certificates to serve.
+func (g *CaddyfileGenerator) SetUploadedCerts(certs []UploadedCert) {
+	g.certs = certs
+}
+
+// siteTLS returns the tls directive for an https site: an uploaded certificate that covers it, or else the DNS
+// challenge for a wildcard hostname, which the CA can only check through DNS, or for every hostname with
+// all_hostnames. Empty for Caddy's defaults.
+func (g *CaddyfileGenerator) siteTLS(host string) string {
+	now := time.Now
+	if g.now != nil {
+		now = g.now
+	}
+	if c := certForHost(g.certs, host, now()); c != nil {
+		chain, key := certFiles(c.Info.Name)
+		return "tls " + chain + " " + key
+	}
+	if usesDNS(g.tls) && !g.issuerOverridden && (strings.HasPrefix(host, "*.") || g.tls.Dns.AllHostnames) {
+		return siteTLSDNS(g.tls.Dns)
+	}
+	return ""
 }
 
 // CaddyfileValidator checks a candidate Caddyfile without loading it. Validate returns InvalidCaddyfileError only
@@ -150,6 +181,8 @@ func (g *CaddyfileGenerator) Generate(
 		containers[i] = cr.Container
 	}
 
+	// The caddy service's own issuer options win over the cluster's TLS settings, the DNS challenge included.
+	g.issuerOverridden = len(IssuerOverrides(caddyCtr.ServiceSpec.CaddyConfig())) > 0
 	caddyfile, err := g.generateBaseFromPorts(containers)
 	if err != nil {
 		return "", fmt.Errorf("generate base Caddyfile from service ports: %w", err)
@@ -279,16 +312,25 @@ func (g *CaddyfileGenerator) generateBaseFromPorts(containers []api.ServiceConta
 		return "", fmt.Errorf("parse Caddyfile template: %w", err)
 	}
 
+	httpsHostTLS := map[string]string{}
+	for host := range httpsHostUpstreams {
+		if t := g.siteTLS(host); t != "" {
+			httpsHostTLS[host] = t
+		}
+	}
+
 	data := struct {
 		VerifyPath         string
 		VerifyResponse     string
 		HTTPHostUpstreams  map[string][]string
 		HTTPSHostUpstreams map[string][]string
+		HTTPSHostTLS       map[string]string
 	}{
 		VerifyPath:         VerifyPath,
 		VerifyResponse:     g.machineID,
 		HTTPHostUpstreams:  httpHostUpstreams,
 		HTTPSHostUpstreams: httpsHostUpstreams,
+		HTTPSHostTLS:       httpsHostTLS,
 	}
 
 	var buf bytes.Buffer

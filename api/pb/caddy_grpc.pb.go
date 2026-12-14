@@ -20,10 +20,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Caddy_GetConfig_FullMethodName            = "/api.Caddy/GetConfig"
-	Caddy_GetCertificateStatus_FullMethodName = "/api.Caddy/GetCertificateStatus"
-	Caddy_GetTLSSettings_FullMethodName       = "/api.Caddy/GetTLSSettings"
-	Caddy_SetTLSSettings_FullMethodName       = "/api.Caddy/SetTLSSettings"
+	Caddy_GetConfig_FullMethodName                 = "/api.Caddy/GetConfig"
+	Caddy_GetCertificateStatus_FullMethodName      = "/api.Caddy/GetCertificateStatus"
+	Caddy_GetTLSSettings_FullMethodName            = "/api.Caddy/GetTLSSettings"
+	Caddy_SetTLSSettings_FullMethodName            = "/api.Caddy/SetTLSSettings"
+	Caddy_ListUploadedCertificates_FullMethodName  = "/api.Caddy/ListUploadedCertificates"
+	Caddy_PutUploadedCertificate_FullMethodName    = "/api.Caddy/PutUploadedCertificate"
+	Caddy_RemoveUploadedCertificate_FullMethodName = "/api.Caddy/RemoveUploadedCertificate"
 )
 
 // CaddyClient is the client API for Caddy service.
@@ -40,6 +43,15 @@ type CaddyClient interface {
 	// SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
 	// Machines apply them to Caddy within seconds.
 	SetTLSSettings(ctx context.Context, in *CaddyTLSSettings, opts ...grpc.CallOption) (*CaddyTLSStatus, error)
+	// ListUploadedCertificates returns the certificates uploaded to the cluster, without their keys.
+	ListUploadedCertificates(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListUploadedCertificatesResponse, error)
+	// PutUploadedCertificate stores a certificate chain and its private key, sealed with the cluster key, under a name.
+	// Caddy serves it for the hostnames it covers instead of getting one from the CA. It fails with InvalidArgument when
+	// the chain or key doesn't parse or they don't match, and FailedPrecondition until every machine holds the cluster
+	// key.
+	PutUploadedCertificate(ctx context.Context, in *PutUploadedCertificateRequest, opts ...grpc.CallOption) (*UploadedCertificate, error)
+	// RemoveUploadedCertificate removes an uploaded certificate. Caddy goes back to the CA for its hostnames.
+	RemoveUploadedCertificate(ctx context.Context, in *RemoveUploadedCertificateRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type caddyClient struct {
@@ -90,6 +102,36 @@ func (c *caddyClient) SetTLSSettings(ctx context.Context, in *CaddyTLSSettings, 
 	return out, nil
 }
 
+func (c *caddyClient) ListUploadedCertificates(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListUploadedCertificatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListUploadedCertificatesResponse)
+	err := c.cc.Invoke(ctx, Caddy_ListUploadedCertificates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *caddyClient) PutUploadedCertificate(ctx context.Context, in *PutUploadedCertificateRequest, opts ...grpc.CallOption) (*UploadedCertificate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UploadedCertificate)
+	err := c.cc.Invoke(ctx, Caddy_PutUploadedCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *caddyClient) RemoveUploadedCertificate(ctx context.Context, in *RemoveUploadedCertificateRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Caddy_RemoveUploadedCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CaddyServer is the server API for Caddy service.
 // All implementations must embed UnimplementedCaddyServer
 // for forward compatibility.
@@ -104,6 +146,15 @@ type CaddyServer interface {
 	// SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
 	// Machines apply them to Caddy within seconds.
 	SetTLSSettings(context.Context, *CaddyTLSSettings) (*CaddyTLSStatus, error)
+	// ListUploadedCertificates returns the certificates uploaded to the cluster, without their keys.
+	ListUploadedCertificates(context.Context, *emptypb.Empty) (*ListUploadedCertificatesResponse, error)
+	// PutUploadedCertificate stores a certificate chain and its private key, sealed with the cluster key, under a name.
+	// Caddy serves it for the hostnames it covers instead of getting one from the CA. It fails with InvalidArgument when
+	// the chain or key doesn't parse or they don't match, and FailedPrecondition until every machine holds the cluster
+	// key.
+	PutUploadedCertificate(context.Context, *PutUploadedCertificateRequest) (*UploadedCertificate, error)
+	// RemoveUploadedCertificate removes an uploaded certificate. Caddy goes back to the CA for its hostnames.
+	RemoveUploadedCertificate(context.Context, *RemoveUploadedCertificateRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedCaddyServer()
 }
 
@@ -125,6 +176,15 @@ func (UnimplementedCaddyServer) GetTLSSettings(context.Context, *emptypb.Empty) 
 }
 func (UnimplementedCaddyServer) SetTLSSettings(context.Context, *CaddyTLSSettings) (*CaddyTLSStatus, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SetTLSSettings not implemented")
+}
+func (UnimplementedCaddyServer) ListUploadedCertificates(context.Context, *emptypb.Empty) (*ListUploadedCertificatesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListUploadedCertificates not implemented")
+}
+func (UnimplementedCaddyServer) PutUploadedCertificate(context.Context, *PutUploadedCertificateRequest) (*UploadedCertificate, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PutUploadedCertificate not implemented")
+}
+func (UnimplementedCaddyServer) RemoveUploadedCertificate(context.Context, *RemoveUploadedCertificateRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoveUploadedCertificate not implemented")
 }
 func (UnimplementedCaddyServer) mustEmbedUnimplementedCaddyServer() {}
 func (UnimplementedCaddyServer) testEmbeddedByValue()               {}
@@ -219,6 +279,60 @@ func _Caddy_SetTLSSettings_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Caddy_ListUploadedCertificates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).ListUploadedCertificates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_ListUploadedCertificates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).ListUploadedCertificates(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Caddy_PutUploadedCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PutUploadedCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).PutUploadedCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_PutUploadedCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).PutUploadedCertificate(ctx, req.(*PutUploadedCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Caddy_RemoveUploadedCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveUploadedCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CaddyServer).RemoveUploadedCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Caddy_RemoveUploadedCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CaddyServer).RemoveUploadedCertificate(ctx, req.(*RemoveUploadedCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Caddy_ServiceDesc is the grpc.ServiceDesc for Caddy service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -241,6 +355,18 @@ var Caddy_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetTLSSettings",
 			Handler:    _Caddy_SetTLSSettings_Handler,
+		},
+		{
+			MethodName: "ListUploadedCertificates",
+			Handler:    _Caddy_ListUploadedCertificates_Handler,
+		},
+		{
+			MethodName: "PutUploadedCertificate",
+			Handler:    _Caddy_PutUploadedCertificate_Handler,
+		},
+		{
+			MethodName: "RemoveUploadedCertificate",
+			Handler:    _Caddy_RemoveUploadedCertificate_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

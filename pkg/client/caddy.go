@@ -413,3 +413,24 @@ func (c *CaddyClient) TLSSettings(ctx context.Context) (*pb.CaddyTLSStatus, erro
 func (c *CaddyClient) SetTLSSettings(ctx context.Context, s *pb.CaddyTLSSettings) (*pb.CaddyTLSStatus, error) {
 	return c.grpc.SetTLSSettings(ctx, s)
 }
+
+// UploadedCertificates returns the certificates uploaded to the cluster, without their keys.
+func (c *CaddyClient) UploadedCertificates(ctx context.Context) ([]*pb.UploadedCertificate, error) {
+	resp, err := c.grpc.ListUploadedCertificates(ctx, &emptypb.Empty{})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Certificates, nil
+}
+
+// PutUploadedCertificate stores a certificate chain and its key under name, replacing one with the same name. Caddy
+// serves it for the hostnames it covers.
+func (c *CaddyClient) PutUploadedCertificate(ctx context.Context, name, chain, key string) (*pb.UploadedCertificate, error) {
+	return c.grpc.PutUploadedCertificate(ctx, &pb.PutUploadedCertificateRequest{Name: name, Chain: chain, Key: key})
+}
+
+// RemoveUploadedCertificate removes an uploaded certificate.
+func (c *CaddyClient) RemoveUploadedCertificate(ctx context.Context, name string) error {
+	_, err := c.grpc.RemoveUploadedCertificate(ctx, &pb.RemoveUploadedCertificateRequest{Name: name})
+	return err
+}

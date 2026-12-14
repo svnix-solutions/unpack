@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -55,6 +56,19 @@ type Controller struct {
 	// tls are the cluster's TLS settings, and lastTLS those of the last loaded Caddyfile.
 	tls     *pb.CaddyTLSSettings
 	lastTLS *pb.CaddyTLSSettings
+	// certStore has the uploaded certificates, and secretValue opens cluster secrets for the DNS provider's
+	// credentials. Either may be nil, as in tests.
+	certStore   *CertStore
+	secretValue func(ctx context.Context, name string) ([]byte, string, error)
+	certs       []UploadedCert
+	// tlsFiles identifies the uploaded certificates and DNS credentials written for the last loaded Caddyfile.
+	lastTLSFiles string
+}
+
+// SetTLSSources sets where the controller reads uploaded certificates and the secrets holding DNS credentials.
+func (c *Controller) SetTLSSources(certs *CertStore, secretValue func(ctx context.Context, name string) ([]byte, string, error)) {
+	c.certStore = certs
+	c.secretValue = secretValue
 }
 
 // containerFingerprint contains container identity and routing inputs that can change the generated Caddyfile.
@@ -142,8 +156,31 @@ func (c *Controller) Run(ctx context.Context) error {
 			return
 		}
 		c.tls = s
+		if c.certStore != nil {
+			certs, err := c.certStore.List(ctx)
+			if err != nil {
+				c.log.Error("Failed to read the uploaded certificates, keeping the previous ones.", "err", err)
+				return
+			}
+			c.certs = certs
+		}
 	}
 	loadTLS()
+	// Uploaded certificates are watched like the settings; the periodic reconciliation also reads them.
+	var certChanges <-chan store.KeyEvent
+	subscribeCerts := func() {
+		kv, err := c.store.Keyspace(CertsNamespace)
+		if err == nil {
+			_, certChanges, err = kv.Subscribe(ctx, "", store.KeyspaceSubscribeOptions{Prefix: true})
+		}
+		if err != nil {
+			c.log.Warn("Failed to subscribe to the uploaded certificates, will retry.", "err", err)
+			certChanges = nil
+		}
+	}
+	if c.certStore != nil {
+		subscribeCerts()
+	}
 
 	var retryC <-chan time.Time
 	periodic := time.NewTicker(periodicReconciliationInterval)
@@ -192,9 +229,21 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.log.Info("Cluster TLS settings changed, regenerating Caddy configuration.")
 			loadTLS()
 			reconcile(true)
+		case ev, ok := <-certChanges:
+			if !ok || (ev.Err != nil && ev.Key == "") {
+				c.log.Warn("Subscription to the uploaded certificates ended, will renew it.")
+				certChanges = nil
+				continue
+			}
+			c.log.Info("Uploaded certificates changed, regenerating Caddy configuration.")
+			loadTLS()
+			reconcile(true)
 		case <-periodic.C:
 			if tlsChanges == nil {
 				subscribeTLS()
+			}
+			if certChanges == nil && c.certStore != nil {
+				subscribeCerts()
 			}
 			loadTLS()
 			reconcile(true)
@@ -245,7 +294,12 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	if err := c.writeCARoot(); err != nil {
 		return err
 	}
+	tlsFiles, err := c.writeTLSFiles(ctx)
+	if err != nil {
+		return err
+	}
 	c.generator.SetTLSSettings(c.tls)
+	c.generator.SetUploadedCerts(c.certs)
 
 	saved, readErr := os.ReadFile(c.caddyfilePath)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -286,6 +340,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 		c.lastStartedAt == caddyCtr.State.StartedAt &&
 		c.lastGlobal == caddyCtr.ServiceSpec.CaddyConfig() &&
 		equalTLS(c.lastTLS, c.tls) &&
+		c.lastTLSFiles == tlsFiles &&
 		slices.EqualFunc(fingerprint, c.lastFingerprint, containerFingerprint.Equal) {
 		// No changes to the inputs that affect the generated Caddyfile, so no reload is needed.
 		return nil
@@ -298,7 +353,12 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	// Try to load the config which may fail if the config is invalid. Generally, a config can pass
 	// the adaptation/validation step but still fail to load, for example, if it references resources
 	// that are not available.
-	if err = c.client.Load(ctx, caddyfile); err != nil {
+	load := c.client.Load
+	if tlsFiles != c.lastTLSFiles {
+		// The certificates or credentials changed, perhaps with the same Caddyfile: Caddy must read them again.
+		load = c.client.ForceLoad
+	}
+	if err = load(ctx, caddyfile); err != nil {
 		return fmt.Errorf("load Caddyfile: %w", err)
 	}
 	if err = c.writeCaddyfileIfChanged(caddyfile); err != nil {
@@ -310,6 +370,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	c.lastGlobal = caddyCtr.ServiceSpec.CaddyConfig()
 	c.lastSavedBody = caddyfileBody(caddyfile)
 	c.lastTLS = c.tls
+	c.lastTLSFiles = tlsFiles
 	c.log.Info("New Caddy configuration loaded into local Caddy instance.", "path", c.caddyfilePath)
 
 	return nil
@@ -331,6 +392,102 @@ func (c *Controller) writeCARoot() error {
 		return fmt.Errorf("write CA roots: %w", err)
 	}
 	return nil
+}
+
+// writeTLSFiles writes the uploaded certificates and the DNS provider's credentials for Caddy, root-only, and
+// removes the ones no longer used. It returns what it wrote, as an identifier that changes with any of them. A DNS
+// secret that can't be read leaves its file out: Caddy then reports the provider's error.
+func (c *Controller) writeTLSFiles(ctx context.Context) (string, error) {
+	configDir := filepath.Dir(c.caddyfilePath)
+	var id strings.Builder
+
+	certFilesWanted := map[string]string{}
+	for _, cert := range c.certs {
+		certFilesWanted[cert.Info.Name+".crt"] = cert.Chain
+		certFilesWanted[cert.Info.Name+".key"] = cert.Key
+		fmt.Fprintf(&id, "cert %s %s\n", cert.Info.Name, cert.Revision)
+	}
+	if err := c.syncPrivateDir(filepath.Join(configDir, certsDir), certFilesWanted); err != nil {
+		return "", fmt.Errorf("write uploaded certificates: %w", err)
+	}
+
+	dnsFilesWanted := map[string]string{}
+	if usesDNS(c.tls) && c.secretValue != nil {
+		for _, param := range slices.Sorted(maps.Keys(c.tls.Dns.Secrets)) {
+			secret := c.tls.Dns.Secrets[param]
+			value, rev, err := c.secretValue(ctx, secret)
+			if err != nil {
+				c.log.Warn("Failed to read the DNS provider's secret, Caddy won't have it.", "param", param,
+					"secret", secret, "err", err)
+				fmt.Fprintf(&id, "dns %s %s missing\n", param, secret)
+				continue
+			}
+			dnsFilesWanted[param] = strings.TrimRight(string(value), "\r\n")
+			fmt.Fprintf(&id, "dns %s %s %s\n", param, secret, rev)
+		}
+	}
+	if err := c.syncPrivateDir(filepath.Join(configDir, dnsCredentialsDir), dnsFilesWanted); err != nil {
+		return "", fmt.Errorf("write DNS provider credentials: %w", err)
+	}
+	return id.String(), nil
+}
+
+// syncPrivateDir makes dir hold exactly files, by name, readable by root only. An empty set removes dir.
+func (c *Controller) syncPrivateDir(dir string, files map[string]string) error {
+	if len(files) == 0 {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if _, ok := files[e.Name()]; !ok {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if saved, err := os.ReadFile(path); err == nil && string(saved) == content {
+			continue
+		}
+		if err := writePrivateFile(path, content); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writePrivateFile replaces path with content atomically, readable by its owner only.
+func writePrivateFile(path, content string) error {
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
+	if err != nil {
+		return fmt.Errorf("create temporary %s: %w", name, err)
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if err = tmp.Chmod(0o600); err != nil {
+		return fmt.Errorf("set temporary %s permissions: %w", name, err)
+	}
+	if _, err = tmp.WriteString(content); err != nil {
+		return fmt.Errorf("write temporary %s: %w", name, err)
+	}
+	if err = tmp.Close(); err != nil {
+		return fmt.Errorf("close temporary %s: %w", name, err)
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // isBootstrapCaddyfile distinguishes a reduced startup file from a full file that must survive Caddy outage.

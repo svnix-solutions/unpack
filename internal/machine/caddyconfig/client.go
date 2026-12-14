@@ -113,20 +113,38 @@ func (c *CaddyAdminClient) Config(ctx context.Context) ([]byte, error) {
 // Due to a Caddy bug (https://github.com/caddyserver/caddy/issues/7246), we first adapt the Caddyfile to JSON
 // and then load the JSON config to get proper error handling.
 func (c *CaddyAdminClient) Load(ctx context.Context, caddyfile string) error {
+	return c.load(ctx, caddyfile, false)
+}
+
+// ForceLoad loads a Caddyfile like Load, and reloads it even if it's the config Caddy runs, so that Caddy reads the
+// files it refers to again, such as certificates.
+func (c *CaddyAdminClient) ForceLoad(ctx context.Context, caddyfile string) error {
+	return c.load(ctx, caddyfile, true)
+}
+
+func (c *CaddyAdminClient) load(ctx context.Context, caddyfile string, force bool) error {
 	jsonConfig, err := c.Adapt(ctx, caddyfile)
 	if err != nil {
 		return fmt.Errorf("adapt Caddyfile to JSON config: %w", err)
 	}
-	return c.LoadJSON(ctx, jsonConfig)
+	return c.loadJSON(ctx, jsonConfig, force)
 }
 
 // LoadJSON loads a JSON configuration into the Caddy instance.
 func (c *CaddyAdminClient) LoadJSON(ctx context.Context, jsonConfig string) error {
+	return c.loadJSON(ctx, jsonConfig, false)
+}
+
+func (c *CaddyAdminClient) loadJSON(ctx context.Context, jsonConfig string, force bool) error {
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/load", strings.NewReader(jsonConfig))
 	if err != nil {
 		return fmt.Errorf("create load request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if force {
+		// Caddy skips loading a config identical to the running one unless asked to revalidate.
+		req.Header.Set("Cache-Control", "must-revalidate")
+	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {

@@ -6,7 +6,9 @@
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh,
 # snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
 # sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
-# gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, and checks the registry lockdown, join keys and shutdown.
+# gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
+# provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
+# checks the registry lockdown, join keys and shutdown.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,7 +49,7 @@ wait
 # that start time out.
 for vm in $VMS; do
   sh_ "$vm" 'curl -fsSL https://get.docker.com | sudo sh >/dev/null 2>&1 &&
-    sudo apt-get install -y -qq wireguard-tools python3-pip >/dev/null 2>&1 && sudo usermod -aG docker $USER &&
+    sudo apt-get install -y -qq wireguard-tools python3-pip bind9-dnsutils >/dev/null 2>&1 && sudo usermod -aG docker $USER &&
     sudo docker pull -q ghcr.io/unlabs-dev/corrosion:2026.6.15 >/dev/null' &
 done
 wait
@@ -55,7 +57,12 @@ EDGE=$(sh_ $EDGE_VM "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1"
 echo "edge IP: $EDGE"
 
 echo "== 2. Copy binaries and tests"
-(cd "$REPO" && tar -czf "$S/testkit.tgz" test api/pb/*.proto api/pb/vendor scripts/unpack-join-server.service "out/$ARCH")
+# The Caddy recipe for step 6j comes from a checkout of svnix-solutions/unpack-apps next to this repo, or UNPACK_APPS.
+APPS=${UNPACK_APPS:-$REPO/../unpack-apps}
+[ -f "$APPS/caddy/Dockerfile" ] || { echo "no Caddy recipe at $APPS/caddy: set UNPACK_APPS"; exit 1; }
+mkdir -p "$S/apps" && cp -R "$APPS/caddy" "$S/apps/"
+(cd "$REPO" && tar -czf "$S/testkit.tgz" test api/pb/*.proto api/pb/vendor scripts/unpack-join-server.service "out/$ARCH" \
+  -C "$S" apps)
 for vm in $VMS; do
   limactl copy "$S/testkit.tgz" "$vm:/tmp/testkit.tgz" &&
     sh_ "$vm" "rm -rf /tmp/unpack && mkdir -p /tmp/unpack && tar -xzf /tmp/testkit.tgz -C /tmp/unpack && ln -s $ARCH /tmp/unpack/out/bin"
@@ -231,7 +238,7 @@ check "a Telegram chat that doesn't exist: Telegram's error, without the token" 
   '$S/alert-nochat.txt' && ! grep -q '$TG_TOKEN' '$S/alert-nochat.txt'"
 check "a channel that can't be reached isn't saved" sh_ $EDGE_VM "! unpack alert channel add-webhook nowhere \
   --url http://$NODE1:9/ >/dev/null 2>&1 && ! unpack alert channel ls | grep -q nowhere"
-check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 10'
+check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 11'
 
 echo "== 6f. SFTP targets and snapshot schedules"
 # An SFTP server on unpack-node1 (linuxserver/openssh-server, built for amd64 and arm64; the user's home is /config). Schedules run every minute: node-1 takes
@@ -554,6 +561,159 @@ wait_rows "$S/certs-4.json" new.e2e.test "$new_ca" 3
 check "new.e2e.test comes from the second Pebble on every machine" test "$(cert_rows "$S/certs-4.json" new.e2e.test "$new_ca")" = 3
 check "ok.e2e.test keeps its certificate" test "$(cert_rows "$S/certs-4.json" ok.e2e.test "r.get(\"served\") and r[\"served\"][\"issuer\"] == \"$old_issuer\"")" = 3
 
+echo "== 6j. DNS challenge, wildcards and uploaded certificates"
+# Caddy is built from the unpack-apps recipe with the RFC 2136 provider. BIND on unpack-node1 serves the zone
+# dns.e2e.test and takes updates signed with a TSIG key, kept as a cluster secret. A third Pebble checks DNS-01
+# challenges against BIND, so the wildcard *.apps.dns.e2e.test gets a real DNS-01 certificate.
+TSIG=$(openssl rand -base64 32)
+tlslog sh_ "$NODE1_VM" "set -e; sudo rm -rf /tmp/bind; mkdir -p /tmp/bind/zones; cd /tmp/bind
+  cat >named.conf <<'CONF'
+key \"acme\" { algorithm hmac-sha256; secret \"$TSIG\"; };
+options { directory \"/var/cache/bind\"; listen-on port 53 { $NODE1; }; listen-on-v6 { none; };
+  recursion no; allow-query { any; }; dnssec-validation no; };
+zone \"dns.e2e.test\" { type master; file \"/var/lib/bind/dns.e2e.test.zone\"; allow-update { key \"acme\"; }; };
+CONF
+  printf '\$TTL 30\n@ IN SOA ns.dns.e2e.test. admin.dns.e2e.test. 1 30 30 600 30\n@ IN NS ns.dns.e2e.test.\nns IN A $NODE1\n' \
+    >zones/dns.e2e.test.zone
+  chmod -R a+rwX /tmp/bind
+  sudo docker rm -f e2e-bind e2e-pebble-14002 >/dev/null 2>&1 || true
+  sudo docker run -d --name e2e-bind --network host -v /tmp/bind/named.conf:/etc/bind/named.conf:ro \
+    -v /tmp/bind/zones:/var/lib/bind --entrypoint /usr/sbin/named ubuntu/bind9:latest -g -c /etc/bind/named.conf -u bind
+  sed 's/14000/14002/; s/15000/15002/' /tmp/pebble/pebble-14000.json >/tmp/pebble/pebble-14002.json
+  chmod 644 /tmp/pebble/pebble-14002.json
+  sudo docker run -d --name e2e-pebble-14002 --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 \
+    -v /tmp/pebble:/certs:ro ghcr.io/letsencrypt/pebble:latest -config /certs/pebble-14002.json -dnsserver $NODE1:53
+  sleep 3"
+check "BIND serves the zone" sh_ $EDGE_VM "dig +short @$NODE1 ns.dns.e2e.test A | grep -qx $NODE1"
+
+dnsset="unpack caddy tls dns set rfc2136 --secret key=e2e/tsig --option server=$NODE1:53 --option key_name=acme \
+  --option key_alg=hmac-sha256 --resolver $NODE1:53"
+sh_ $EDGE_VM "printf %s '$TSIG' | unpack secret set e2e/tsig" >>"$S/tls.log" 2>&1
+# Caddy runs the default image here, which has Cloudflare only.
+sh_ $EDGE_VM "$dnsset" >"$S/dns-refused.txt" 2>&1
+check "the default Caddy has no RFC 2136 provider, so the setting is refused" grep -q 'has no rfc2136 DNS provider' "$S/dns-refused.txt"
+check "tls show lists the default image's providers" sh_ $EDGE_VM "unpack caddy tls show | grep -q \"Caddy's DNS providers: cloudflare\$\""
+
+# Building Caddy takes a few minutes.
+check "Caddy builds from the recipe with RFC 2136" tlslog sh_ $EDGE_VM 'cd /tmp/unpack/apps/caddy &&
+  sudo docker build -q --build-arg DNS_PROVIDERS=rfc2136 -t caddy-e2e:1 . && sg docker -c "unpack image push caddy-e2e:1"'
+check "and deploys on every machine" tlslog sh_ $EDGE_VM 'echo y | unpack caddy deploy --image caddy-e2e:1'
+providers_known() {
+  for i in $(seq 30); do
+    sh_ $EDGE_VM "unpack caddy tls show" 2>/dev/null | grep -q "Caddy's DNS providers: rfc2136" && return 0
+    sleep 2
+  done
+  return 1
+}
+check "tls show lists rfc2136" providers_known
+check "the DNS setting is saved now" tlslog sh_ $EDGE_VM "$dnsset"
+check "with the third Pebble as the CA" tlslog sh_ $EDGE_VM "unpack caddy tls set --ca https://$NODE1:14002/dir --ca-root /tmp/pebble-root.pem"
+check "every machine's Caddyfile follows" caddyfiles_have "acme_ca https://$NODE1:14002/dir"
+creds_private() {
+  for vm in $VMS; do
+    sh_ "$vm" "test \"\$(sudo stat -c %a /var/lib/unpack/caddy/dns/key)\" = 600 &&
+      test \"\$(sudo stat -c %a /var/lib/unpack/caddy/dns)\" = 700 && sudo grep -qx '$TSIG' /var/lib/unpack/caddy/dns/key &&
+      ! sudo grep -qF '$TSIG' /var/lib/unpack/caddy/Caddyfile" || return 1
+  done
+}
+check "the TSIG key is in a root-only file on every machine, not in the Caddyfile" creds_private
+
+sh_ $EDGE_VM "cat >/tmp/wild-app.yaml <<'YAML'
+services:
+  wild:
+    image: traefik/whoami
+    x-ports:
+      - '*.apps.dns.e2e.test:80/https'
+YAML
+unpack deploy -f /tmp/wild-app.yaml -y" >>"$S/tls.log" 2>&1
+check "the wildcard site uses the DNS challenge" caddyfiles_have 'dns rfc2136'
+wild='r.get("served") and "*.apps.dns.e2e.test" in r["served"]["names"] and r["served"]["issuer"].startswith("Pebble")'
+wait_rows "$S/certs-5.json" '*.apps.dns.e2e.test' "$wild" 3
+check "*.apps.dns.e2e.test: every machine serves a wildcard certificate from Pebble" \
+  test "$(cert_rows "$S/certs-5.json" '*.apps.dns.e2e.test' "$wild")" = 3
+sh_ "$NODE1_VM" 'sudo docker logs e2e-bind 2>&1' >"$S/bind.log"
+check "Caddy created the challenge record in BIND, signed with the key" \
+  grep -q "signer \"acme\" approved" "$S/bind.log"
+check "a hostname under the wildcard reaches the service" sh_ $EDGE_VM \
+  'curl -fsSk -m 10 --resolve shop.apps.dns.e2e.test:443:127.0.0.1 https://shop.apps.dns.e2e.test/ | grep -q ^Hostname:'
+
+# Uploaded certificates. Dates are set with Python, to make one that expires in 2 days after 88 days of life.
+sh_ $EDGE_VM 'python3 -c "import cryptography" 2>/dev/null || pip install -q --break-system-packages cryptography' >>"$S/tls.log" 2>&1
+sh_ $EDGE_VM "cat >/tmp/mkcert.py <<'PY'
+import datetime, sys
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+out, days_left, days_old = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+key = ec.generate_private_key(ec.SECP256R1())
+name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'up.e2e.test')])
+now = datetime.datetime.now(datetime.timezone.utc)
+cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+  .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=days_old))
+  .not_valid_after(now + datetime.timedelta(days=days_left))
+  .add_extension(x509.SubjectAlternativeName([x509.DNSName('up.e2e.test')]), critical=False)
+  .sign(key, hashes.SHA256()))
+open(out + '.crt', 'wb').write(cert.public_bytes(serialization.Encoding.PEM))
+open(out + '.key', 'wb').write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+  serialization.NoEncryption()))
+PY
+python3 /tmp/mkcert.py /tmp/up-short 2 88 && python3 /tmp/mkcert.py /tmp/up-long 60 30" >>"$S/tls.log" 2>&1
+fingerprint() { sh_ $EDGE_VM "openssl x509 -in $1 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f"; }
+short_fp=$(fingerprint /tmp/up-short.crt)
+long_fp=$(fingerprint /tmp/up-long.crt)
+check "a certificate with the wrong key is refused" sh_ $EDGE_VM '! unpack caddy cert add up --cert /tmp/up-short.crt --key /tmp/up-long.key 2>/dev/null'
+check "a certificate is uploaded" tlslog sh_ $EDGE_VM 'unpack caddy cert add up --cert /tmp/up-short.crt --key /tmp/up-short.key'
+check "and listed" sh_ $EDGE_VM 'unpack caddy cert uploaded | grep -q "^up .*up.e2e.test"'
+store $EDGE_VM 'get caddy-certs:up' >"$S/cert-raw.txt" 2>&1
+check "its key is sealed in the store" sh -c "grep -q unpack-sealed:v1: '$S/cert-raw.txt' &&
+  ! grep -q 'PRIVATE KEY' '$S/cert-raw.txt'"
+sh_ $EDGE_VM "sed -i 's/new.e2e.test/up.e2e.test/' /tmp/certs-app.yaml && unpack deploy -f /tmp/certs-app.yaml -y" >>"$S/tls.log" 2>&1
+up="r.get(\"uploaded\") == \"up\" and r.get(\"served\") and r[\"served\"][\"sha256\"] == \"$short_fp\""
+wait_rows "$S/certs-6.json" up.e2e.test "$up" 3
+check "up.e2e.test: every machine serves the uploaded certificate" test "$(cert_rows "$S/certs-6.json" up.e2e.test "$up")" = 3
+alert_has() { # TEXT [ABSENT]: wait up to 90 seconds for a firing alert's line to contain TEXT, or with ABSENT, for none
+  for i in $(seq 45); do
+    if sh_ $EDGE_VM 'unpack alert ls --firing' 2>/dev/null | grep -q "Certificate for.*$1"; then
+      [ -z "${2:-}" ] && return 0
+    else
+      [ -n "${2:-}" ] && return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+check "it expires in 2 days: a critical certificate_expiry alert fires" alert_has 'uploaded as up'
+sh_ $EDGE_VM 'unpack alert ls --firing' >"$S/cert-alert.txt" 2>&1
+check "critical" sh -c "grep 'uploaded as up' '$S/cert-alert.txt' | grep -qi critical"
+check "a replacement is uploaded under the same name" tlslog sh_ $EDGE_VM 'unpack caddy cert add up --cert /tmp/up-long.crt --key /tmp/up-long.key'
+up2="r.get(\"uploaded\") == \"up\" and r.get(\"served\") and r[\"served\"][\"sha256\"] == \"$long_fp\""
+wait_rows "$S/certs-7.json" up.e2e.test "$up2" 3
+check "every machine serves the replacement" test "$(cert_rows "$S/certs-7.json" up.e2e.test "$up2")" = 3
+check "and the alert resolves" alert_has 'uploaded as up' absent
+check "the uploaded certificate is removed" tlslog sh_ $EDGE_VM 'unpack caddy cert rm up'
+gone='not r.get("uploaded")'
+wait_rows "$S/certs-8.json" up.e2e.test "$gone" 3
+check "and no machine serves it any more" test "$(cert_rows "$S/certs-8.json" up.e2e.test "$gone")" = 3
+gone_everywhere() { # PATH: wait up to a minute for PATH to be gone from every machine
+  for i in $(seq 30); do
+    ok=1
+    for vm in $VMS; do sh_ "$vm" "sudo test ! -e $1" || ok=0; done
+    [ $ok = 1 ] && return 0
+    sleep 2
+  done
+  return 1
+}
+check "the certificate files are gone from every machine" gone_everywhere /var/lib/unpack/caddy/certs
+not_served="r.get(\"served\") is None or r[\"served\"][\"sha256\"] != \"$long_fp\""
+wait_rows "$S/certs-9.json" up.e2e.test "$not_served" 3
+check "and no machine's Caddy serves it" test "$(cert_rows "$S/certs-9.json" up.e2e.test "$not_served")" = 3
+
+sh_ $EDGE_VM 'unpack rm wild; unpack caddy tls dns clear; unpack secret rm e2e/tsig' >>"$S/tls.log" 2>&1
+sh_ "$NODE1_VM" 'sudo docker rm -f e2e-bind e2e-pebble-14002' >/dev/null 2>&1
+check "the DNS setting is cleared, and the credential files removed" gone_everywhere /var/lib/unpack/caddy/dns
+
+echo "== 6i (continued). The caddy service's own config"
 # The caddy service's own config wins over the settings.
 sh_ $EDGE_VM "printf '{\n\tstorage uncloud\n\temail own@example.com\n}\n' >/tmp/own.Caddyfile &&
   echo y | unpack caddy deploy --caddyfile /tmp/own.Caddyfile" >>"$S/tls.log" 2>&1

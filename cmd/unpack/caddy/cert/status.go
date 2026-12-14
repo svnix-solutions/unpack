@@ -74,6 +74,8 @@ type statusRow struct {
 	Served      *servedCert  `json:"served,omitempty"`
 	ServeError  string       `json:"serveError,omitempty"`
 	LastAttempt *certAttempt `json:"lastAttempt,omitempty"`
+	// Uploaded is the name of the uploaded certificate the machine serves for the hostname, if any.
+	Uploaded string `json:"uploaded,omitempty"`
 }
 
 type servedCert struct {
@@ -130,7 +132,7 @@ func statusRows(machines []*pb.MachineCertificateStatus) []statusRow {
 		}
 		for _, h := range m.Hostnames {
 			rows = append(rows, statusRow{Hostname: h.Hostname, Machine: name, Served: servedView(h.Served),
-				ServeError: h.ServeError, LastAttempt: attemptView(h.LastAttempt)})
+				ServeError: h.ServeError, LastAttempt: attemptView(h.LastAttempt), Uploaded: h.Uploaded})
 		}
 	}
 	slices.SortFunc(rows, func(a, b statusRow) int {
@@ -163,6 +165,9 @@ func printStatus(out io.Writer, machines []*pb.MachineCertificateStatus, output 
 		serving, issuer, expires := "no", "-", "-"
 		if r.Served != nil {
 			serving, issuer = shortFingerprint(r.Served.SHA256), r.Served.Issuer
+			if r.Uploaded != "" {
+				issuer += " (uploaded " + r.Uploaded + ")"
+			}
 			expires = formatExpiryAt(r.Served.NotAfter, now)
 		} else if r.ServeError != "" {
 			serving = "no: " + r.ServeError
