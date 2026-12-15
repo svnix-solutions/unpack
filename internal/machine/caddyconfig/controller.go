@@ -34,7 +34,8 @@ const (
 // Current Caddy deployments share one Caddyfile and one admin socket per machine. The controller must preserve a
 // saved full Caddyfile when Caddy is unavailable because that file may be needed to restart or roll back a container.
 // It writes a reduced bootstrap config only when no full file exists, including when an older offline file must be
-// replaced. The shared layout cannot give overlapping Caddy revisions separate configurations.
+// replaced, or when the local Caddy container keeps failing with the saved file, which may name a module its image
+// lacks. The shared layout cannot give overlapping Caddy revisions separate configurations.
 type Controller struct {
 	machineID     string
 	caddyfilePath string
@@ -277,7 +278,7 @@ func filterHealthyContainers(containers []store.ContainerRecord) []store.Contain
 
 // generateAndLoadCaddyfile reconciles the shared Caddyfile for the selected local Caddy container. A full candidate
 // reaches disk only after Caddy accepts it. Without an admin endpoint, the controller keeps a saved full file intact
-// and writes a bootstrap config only when the file is absent or already a bootstrap.
+// and writes a bootstrap config only when the file is absent or already a bootstrap, or Caddy is crash-looping.
 func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []store.ContainerRecord) error {
 	caddyCtr := selectLocalCaddyContainer(containers, c.machineID)
 	if caddyCtr != nil && caddyCtr.State.Running {
@@ -311,7 +312,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	fingerprint := fingerprintContainers(healthyCtrs)
 
 	if !caddyCtr.State.Running || !c.client.IsAvailable() {
-		if haveSaved && !isBootstrapCaddyfile(string(saved)) {
+		if haveSaved && !isBootstrapCaddyfile(string(saved)) && !crashLooping(caddyCtr) {
 			// Caddy may need this file to restart or roll back. A hosts-only replacement could drop
 			// storage or other global settings while the admin API is unavailable.
 			if caddyCtr.State.Running {
@@ -494,6 +495,12 @@ func writePrivateFile(path, content string) error {
 // It also recognizes the older daemon's offline file. That file omitted every x-caddy block, including globals,
 // so treating it as a protected full file would preserve the configuration-loss bug:
 // https://github.com/psviderski/uncloud/issues/412
+// crashLooping reports whether Docker is restarting the container after it failed, so the saved Caddyfile may be what
+// stops it. Docker resets the exit code when the container starts, and a container stopped on purpose isn't restarted.
+func crashLooping(ctr *api.ServiceContainer) bool {
+	return ctr.State != nil && (ctr.State.Restarting || (ctr.RestartCount > 0 && ctr.State.ExitCode != 0))
+}
+
 func isBootstrapCaddyfile(caddyfile string) bool {
 	return strings.Contains(caddyfile, bootstrapMarker) || strings.Contains(caddyfile, legacyBootstrapMarker)
 }

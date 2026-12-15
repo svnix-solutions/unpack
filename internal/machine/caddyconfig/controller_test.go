@@ -212,6 +212,59 @@ func TestController_GenerateAndLoadCaddyfile(t *testing.T) {
 		})
 	}
 
+	// A saved file can name a module the new image lacks, such as an old DNS provider: Caddy exits before its admin
+	// socket opens, so keeping the file would keep it failing.
+	for _, tc := range []struct {
+		name  string
+		state func(*api.ServiceContainer)
+	}{
+		{name: "replaces a full file while Docker restarts Caddy", state: func(c *api.ServiceContainer) {
+			c.State.Running = false
+			c.State.Restarting = true
+			c.State.ExitCode = 1
+		}},
+		{name: "replaces a full file after Caddy exited and was restarted", state: func(c *api.ServiceContainer) {
+			c.State.Running = false
+			c.State.ExitCode = 1
+			c.RestartCount = 3
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			controller := testController(t, filepath.Join(t.TempDir(), "missing.sock"))
+			saved := "{\n\tstorage uncloud\n}\n\nhttps://*.old.example.com {\n\ttls {\n\t\tdns rfc2136\n\t}\n}\n"
+			require.NoError(t, os.WriteFile(controller.caddyfilePath, []byte(saved), 0o640))
+			caddyCtr := newContainerRecordWithCaddyConfig("caddy", "10.210.0.2", "{\n\tstorage uncloud\n}",
+				"test-machine-id", time.Now())
+			tc.state(&caddyCtr.Container)
+			app := newContainerRecordWithPorts("web", "10.210.0.3", []string{"new.example.com:8080/http"},
+				"test-machine-id")
+
+			require.NoError(t, controller.generateAndLoadCaddyfile(context.Background(),
+				[]store.ContainerRecord{caddyCtr, app}))
+			got, err := os.ReadFile(controller.caddyfilePath)
+			require.NoError(t, err)
+			assert.Contains(t, string(got), bootstrapMarker+caddyCtr.Container.ID)
+			assert.Contains(t, string(got), "storage uncloud")
+			assert.Contains(t, string(got), "new.example.com")
+			assert.NotContains(t, string(got), "rfc2136")
+		})
+	}
+
+	t.Run("keeps a full file for a container stopped on purpose", func(t *testing.T) {
+		controller := testController(t, filepath.Join(t.TempDir(), "missing.sock"))
+		saved := "{\n\tstorage uncloud\n}\n\nold.example.com { respond old }\n"
+		require.NoError(t, os.WriteFile(controller.caddyfilePath, []byte(saved), 0o640))
+		caddyCtr := newContainerRecordWithCaddyConfig("caddy", "10.210.0.2", "{\n\tstorage uncloud\n}",
+			"test-machine-id", time.Now())
+		caddyCtr.Container.State.Running = false
+		caddyCtr.Container.State.ExitCode = 137
+
+		require.NoError(t, controller.generateAndLoadCaddyfile(context.Background(), []store.ContainerRecord{caddyCtr}))
+		got, err := os.ReadFile(controller.caddyfilePath)
+		require.NoError(t, err)
+		assert.Equal(t, saved, string(got))
+	})
+
 	t.Run("loads a full file and reloads after Caddy restarts", func(t *testing.T) {
 		admin := &testCaddyAdmin{}
 		controller := testController(t, testAdminServer(t, admin.ServeHTTP))
