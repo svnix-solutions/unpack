@@ -139,6 +139,16 @@ func ServiceSpecFromCompose(project *types.Project, serviceName string) (api.Ser
 			spec.Labels = maps.Clone(service.Deploy.Labels)
 		}
 	}
+	scopeLabels, err := projectScopeLabels(service)
+	if err != nil {
+		return spec, err
+	}
+	if len(scopeLabels) > 0 {
+		if spec.Labels == nil {
+			spec.Labels = map[string]string{}
+		}
+		maps.Copy(spec.Labels, scopeLabels)
+	}
 
 	// TODO: can service.tmpfs be handled as tmpfs volume mounts as well?
 	volumeSpecs, volumeMounts, err := volumeSpecsFromCompose(project.Volumes, service.Volumes)

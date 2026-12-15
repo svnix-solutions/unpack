@@ -86,6 +86,15 @@ Containers reach each other by name on the `unpack` network: `http://api.interna
 healthy `api` containers on any machine (DNS round-robin). Services don't need published ports to talk to
 each other.
 
+Service names are cluster-wide. To deploy one Compose file more than once on a cluster, such as an app's staging
+and production, a tool built on Unpack's Go packages can scope its project with `compose.ScopeProject`: each
+service is named `<project>-<service>` (`shop-staging-db`), and each named volume `<project>-<volume>`. Volumes that
+are `external` or have a `name` are shared and keep it. The services' containers still reach each other by the names
+in the file: a query for `db` or `db.internal` from a container of `shop-staging` answers with `shop-staging-db`,
+and falls back to a service of the cluster called `db` when the project has none. Other containers reach the
+service by its full name. The scope is written into the file as `x-unpack-scope`, so redeploying the rendered file
+keeps it; it's set by Unpack, not by hand.
+
 ## Images
 
 - **Public or private registries:** use `image:` as usual. Machines pull the image themselves.

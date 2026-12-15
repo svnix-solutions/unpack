@@ -13,6 +13,7 @@ import (
 	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/pkg/api"
 )
 
 // ClusterResolver implements Resolver by tracking containers in the cluster and resolving service names
@@ -21,6 +22,10 @@ type ClusterResolver struct {
 	store *store.Store
 	// serviceIPs maps service names to container IPs.
 	serviceIPs map[string][]netip.Addr
+	// projectServiceIPs maps a scoped project's names for its services, as in its Compose file, to container IPs.
+	projectServiceIPs map[string]map[string][]netip.Addr
+	// containerProjects maps the IPs of containers of scoped projects to their project.
+	containerProjects map[netip.Addr]string
 	// machineIPs maps machine IDs and names to their IP.
 	machineIPs map[string]netip.Addr
 	// mu protects the serviceIPs and machineIPs map.
@@ -95,6 +100,8 @@ func (r *ClusterResolver) Run(ctx context.Context) error {
 // updateServiceIPs processes container records and updates the serviceIPs map.
 func (r *ClusterResolver) updateServiceIPs(containers []store.ContainerRecord) {
 	newServiceIPs := make(map[string][]netip.Addr, len(r.serviceIPs))
+	newProjectIPs := map[string]map[string][]netip.Addr{}
+	newContainerProjects := map[netip.Addr]string{}
 
 	containersCount := 0
 	for _, record := range containers {
@@ -125,6 +132,16 @@ func (r *ClusterResolver) updateServiceIPs(containers []store.ContainerRecord) {
 		serviceNameWithMachineID := record.MachineID + ".m." + ctr.ServiceName()
 		newServiceIPs[serviceNameWithMachineID] = append(newServiceIPs[serviceNameWithMachineID], ip)
 
+		// A service of a scoped project is also its project's <name in the Compose file>.
+		labels := ctr.ServiceSpec.Labels
+		if project, name := labels[api.LabelProject], labels[api.LabelProjectService]; project != "" && name != "" {
+			if newProjectIPs[project] == nil {
+				newProjectIPs[project] = map[string][]netip.Addr{}
+			}
+			newProjectIPs[project][name] = append(newProjectIPs[project][name], ip)
+			newContainerProjects[ip] = project
+		}
+
 		containersCount++
 	}
 
@@ -132,14 +149,27 @@ func (r *ClusterResolver) updateServiceIPs(containers []store.ContainerRecord) {
 	for _, ips := range newServiceIPs {
 		slices.SortFunc(ips, func(a, b netip.Addr) int { return a.Compare(b) })
 	}
+	for _, names := range newProjectIPs {
+		for _, ips := range names {
+			slices.SortFunc(ips, func(a, b netip.Addr) int { return a.Compare(b) })
+		}
+	}
 	// Skip the swap when the services or their container IPs haven't changed.
-	if maps.EqualFunc(r.serviceIPs, newServiceIPs, slices.Equal[[]netip.Addr]) {
+	r.mu.RLock()
+	same := maps.EqualFunc(r.serviceIPs, newServiceIPs, slices.Equal[[]netip.Addr]) &&
+		maps.EqualFunc(r.projectServiceIPs, newProjectIPs, func(a, b map[string][]netip.Addr) bool {
+			return maps.EqualFunc(a, b, slices.Equal[[]netip.Addr])
+		})
+	r.mu.RUnlock()
+	if same {
 		return
 	}
 
-	// Update the serviceIPs map atomically.
+	// Update the maps atomically.
 	r.mu.Lock()
 	r.serviceIPs = newServiceIPs
+	r.projectServiceIPs = newProjectIPs
+	r.containerProjects = newContainerProjects
 	r.mu.Unlock()
 
 	r.log.Info("DNS records updated.", "services", len(newServiceIPs)/3, "containers", containersCount)
@@ -164,10 +194,18 @@ func (r *ClusterResolver) updateMachineIPs(machines []*pb.MachineInfo) {
 	r.log.Info("DNS records updated.", "machines", len(machines))
 }
 
-// Resolve returns IP addresses of the service containers or machines.
-func (r *ClusterResolver) Resolve(name string) []netip.Addr {
+// Resolve returns IP addresses of the service containers or machines. from is the address the query came from: a
+// container of a scoped project gets its project's service of that name, if there is one, before a service of the
+// cluster with that name.
+func (r *ClusterResolver) Resolve(name string, from netip.Addr) []netip.Addr {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+
+	if project, ok := r.containerProjects[from]; ok {
+		if ips := r.projectServiceIPs[project][name]; len(ips) > 0 {
+			return slices.Clone(ips)
+		}
+	}
 
 	// Return a copy of the IPs slice to prevent modification of the original.
 	ips, ok := r.serviceIPs[name]

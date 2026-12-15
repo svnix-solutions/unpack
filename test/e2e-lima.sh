@@ -117,6 +117,35 @@ check "DNS round-robin reaches all 3 replicas" test "$(wc -l <"$S/rr.txt" | tr -
 check "image push to all nodes" sh_ $EDGE_VM 'sudo docker pull -q alpine:3.20 >/dev/null &&
   sg docker -c "unpack image push alpine:3.20" >/dev/null 2>&1'
 
+# Two scoped projects, as when one app runs as several on a cluster: services <project>-<service> with x-unpack-scope.
+# A container resolves a short name to its own project's service first, and full names still work across projects.
+for p in sa sb; do
+  sh_ $EDGE_VM "cat >/tmp/scope-$p.yaml <<YAML
+services:
+  $p-db:
+    image: busybox:1.37
+    command: [sleep, '86400']
+    x-machines: [smoke-1]
+    x-unpack-scope: {project: $p, service: db}
+  $p-web:
+    image: busybox:1.37
+    command: [sleep, '86400']
+    x-machines: [smoke-1]
+    x-unpack-scope: {project: $p, service: web}
+YAML
+unpack deploy -f /tmp/scope-$p.yaml -y" >"$S/scope-$p.log" 2>&1
+done
+# ip_of SERVICE: the container's address on the cluster network. resolve SERVICE NAME: what NAME resolves to in it.
+ip_of() { sh_ $EDGE_VM "sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \$(sudo docker ps -qf name=^$1-)"; }
+resolve() { sh_ $EDGE_VM "sudo docker exec \$(sudo docker ps -qf name=^$1-) ping -c1 -W1 $2 2>&1 | sed -n 's/^PING [^ ]* (\([0-9.]*\)).*/\1/p'"; }
+sa_db=$(ip_of sa-db) sb_db=$(ip_of sb-db)
+check "scoped projects deploy ($sa_db, $sb_db)" sh -c "test -n '$sa_db' && test -n '$sb_db' && test '$sa_db' != '$sb_db'"
+check "a scoped container resolves db to its own project's" test "$(resolve sa-web db)/$(resolve sb-web db)" = "$sa_db/$sb_db"
+check "and other projects' services by their full names" test "$(resolve sa-web sb-db)" = "$sb_db"
+check "an unscoped container doesn't resolve db" test -z "$(sh_ $EDGE_VM "sudo docker run --rm --network unpack \
+  --dns 10.210.0.1 busybox:1.37 ping -c1 -W1 db 2>&1 | sed -n 's/^PING [^ ]* (\([0-9.]*\)).*/\1/p'")"
+sh_ $EDGE_VM 'for s in sa-db sa-web sb-db sb-web; do unpack rm $s; done' >/dev/null 2>&1
+
 echo "== 6b. Builds from git"
 # unpack-node1 serves a repository over ssh to a git-shell user that only accepts the deploy key. smoke-1 builds it
 # and pushes the image to node-1, driven through the cluster API from the probe node.
@@ -153,7 +182,7 @@ limactl copy "$probe:/tmp/deploy" "$S/deploy" && limactl copy "$S/deploy" "$EDGE
 app_url=ssh://gitsrv@$NODE1/home/gitsrv/app.git
 sh_ $EDGE_VM "unpack repo fetch $app_url msg.txt --ref v1 -i /tmp/deploy -m node-1" >"$S/fetch-1.out" 2>"$S/fetch-1.err"
 check "repo fetch prints a file at a tag" grep -qx "built by unpack v1" "$S/fetch-1.out"
-check "and the commit and the server's host key" sh -c "grep -qx 'Commit: $v1' '$S/fetch-1.err' &&
+check "and the commit and the server's host key" sh -c "grep -qx 'Commit: ${v1:0:40}' '$S/fetch-1.err' &&
   grep -q '^Host key: ' '$S/fetch-1.err'"
 sed -n 's/^Host key: //p' "$S/fetch-1.err" >"$S/known_hosts"
 limactl copy "$S/known_hosts" "$EDGE_VM:/tmp/known_hosts"

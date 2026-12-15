@@ -33,6 +33,11 @@ const (
 	LabelServiceName  = "unpack.service.name"
 	LabelServiceMode  = "unpack.service.mode"
 	LabelServicePorts = "unpack.service.ports"
+	// LabelProject and LabelProjectService are service labels (ServiceSpec.Labels) of a service in a scoped Compose
+	// project: the project, and the service's name in its Compose file. Containers of the project resolve that name
+	// to the service in DNS. See compose.ScopeProject.
+	LabelProject        = "unpack.project"
+	LabelProjectService = "unpack.project.service"
 	// LabelHook marks a container as a deployment hook. The value indicates the hook type (e.g. LabelHookPreDeploy).
 	LabelHook = "unpack.service.hook"
 	// LabelHookPreDeploy indicates that the container is a pre-deploy hook that runs before deploying the service.
