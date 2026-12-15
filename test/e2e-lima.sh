@@ -95,8 +95,10 @@ for vm in $NODE_VMS; do
     sudo timeout 300 unpackd join agent' >"$S/agent-$vm.log" 2>&1 &
 done
 wait
+# Both nodes join at once, so a node can be ready before the other has joined: it sees 2 or 3 machines. The count of 3
+# is checked once both agents are done.
 for vm in $NODE_VMS; do
-  check "$vm joins and syncs" grep -q "Node is ready. cluster_machines=3" "$S/agent-$vm.log"
+  check "$vm joins and syncs" grep -Eq "Node is ready\. cluster_machines=[23]\b" "$S/agent-$vm.log"
   check "$vm deletes its join file" sh_ "$vm" 'sudo test ! -e /etc/unpack/join'
 done
 sh_ $EDGE_VM 'unpack machine ls 2>/dev/null' | tee "$S/machines.txt"
