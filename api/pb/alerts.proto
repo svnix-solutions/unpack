@@ -96,6 +96,17 @@ message AlertSettings {
   AlertRule snapshot_failed = 9;
   AlertRule deploy_failed = 10;
   AlertRule build_failed = 11;
+  // A certificate Caddy serves, from the CA or uploaded, that expires soon: renewal keeps failing, or an uploaded
+  // one needs replacing.
+  CertificateExpiryRule certificate_expiry = 12;
+}
+
+message CertificateExpiryRule {
+  bool enabled = 1;
+  // Days before expiry for a warning and for a critical alert. For certificates valid less than 90 days, both scale
+  // down with the lifetime, as CAs renew short-lived certificates later.
+  int32 warning_days = 2;
+  int32 critical_days = 3;
 }
 
 // MachineAlertOverride replaces the cluster's limits for one machine. A rule that isn't set uses the cluster's.

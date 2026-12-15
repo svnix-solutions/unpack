@@ -19,6 +19,16 @@ service Caddy {
   // SetTLSSettings replaces the cluster's TLS settings. It fails with InvalidArgument when a setting is invalid.
   // Machines apply them to Caddy within seconds.
   rpc SetTLSSettings(CaddyTLSSettings) returns (CaddyTLSStatus);
+
+  // ListUploadedCertificates returns the certificates uploaded to the cluster, without their keys.
+  rpc ListUploadedCertificates(google.protobuf.Empty) returns (ListUploadedCertificatesResponse);
+  // PutUploadedCertificate stores a certificate chain and its private key, sealed with the cluster key, under a name.
+  // Caddy serves it for the hostnames it covers instead of getting one from the CA. It fails with InvalidArgument when
+  // the chain or key doesn't parse or they don't match, and FailedPrecondition until every machine holds the cluster
+  // key.
+  rpc PutUploadedCertificate(PutUploadedCertificateRequest) returns (UploadedCertificate);
+  // RemoveUploadedCertificate removes an uploaded certificate. Caddy goes back to the CA for its hostnames.
+  rpc RemoveUploadedCertificate(RemoveUploadedCertificateRequest) returns (google.protobuf.Empty);
 }
 
 message GetCaddyConfigResponse {
@@ -40,6 +50,25 @@ message CaddyTLSSettings {
   string ca = 2;
   // PEM root certificates to trust for the directory, only with a directory URL: for a private CA or a test one.
   string ca_root = 3;
+  // The DNS challenge, needed for wildcard hostnames and for hostnames the CA can't reach. Unset for none.
+  CaddyDNSChallenge dns = 4;
+}
+
+// CaddyDNSChallenge has Caddy answer ACME challenges by creating DNS records with a DNS provider.
+message CaddyDNSChallenge {
+  // cloudflare, route53, digitalocean, hetzner or rfc2136. The running Caddy image must include it.
+  string provider = 1;
+  // The provider's credentials, as the names of cluster secrets holding them, by parameter: api_token for cloudflare,
+  // digitalocean and hetzner; access_key_id and secret_access_key for route53; key for rfc2136. Machines give Caddy
+  // the values in files only it can read.
+  map<string, string> secrets = 2;
+  // The provider's other parameters, by name: region for route53; server, key_name and key_alg for rfc2136.
+  map<string, string> options = 3;
+  // Use the DNS challenge for every hostname. Otherwise only for wildcard hostnames such as *.example.com.
+  bool all_hostnames = 4;
+  // DNS servers, as host or host:port, that Caddy asks to find the zone and to see the challenge's record appear,
+  // for zones public DNS doesn't serve. Empty for the system's.
+  repeated string resolvers = 5;
 }
 
 message CaddyTLSStatus {
@@ -49,6 +78,39 @@ message CaddyTLSStatus {
   repeated string overridden_by = 2;
   // The ACME directory the settings choose, empty for Caddy's default.
   string directory = 3;
+  // The DNS providers the Caddy image running on the answering machine includes. Empty when Caddy isn't running there
+  // or its modules couldn't be read; dns_providers_known tells which.
+  repeated string dns_providers = 4;
+  bool dns_providers_known = 5;
+}
+
+message UploadedCertificate {
+  string name = 1;
+  // The hostnames it covers, from its subject alternative names; possibly wildcards.
+  repeated string names = 2;
+  string issuer = 3;
+  google.protobuf.Timestamp not_before = 4;
+  google.protobuf.Timestamp not_after = 5;
+  // SHA-256 of the leaf certificate, hex.
+  string sha256 = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message ListUploadedCertificatesResponse {
+  repeated UploadedCertificate certificates = 1;
+}
+
+message PutUploadedCertificateRequest {
+  // 1 to 63 lowercase letters, digits and '-', starting with a letter or digit.
+  string name = 1;
+  // PEM: the leaf certificate first, then any intermediates.
+  string chain = 2;
+  // PEM private key: PKCS#1, PKCS#8 or EC.
+  string key = 3;
+}
+
+message RemoveUploadedCertificateRequest {
+  string name = 1;
 }
 
 message CertificateStatusResponse {
@@ -72,6 +134,8 @@ message HostnameCertificate {
   // The machine's last attempt to obtain or renew its certificate, from Caddy's logs since its container started.
   // Unset if there was none: another machine may have obtained it, or it was loaded from storage.
   CertificateAttempt last_attempt = 4;
+  // The name of the uploaded certificate Caddy serves for it, empty when it comes from the CA.
+  string uploaded = 5;
 }
 
 message ServedCertificate {

@@ -22,6 +22,31 @@ type Service struct {
 	logs     LogSource
 	attempts attempts
 	stopLogs context.CancelFunc
+	// caddyContainer is the running local Caddy container, empty if none; modules lists its Caddy modules.
+	caddyContainer string
+	modules        ModuleLister
+	moduleCache    moduleCache
+}
+
+// SetModuleLister sets how the Caddy container's modules are read, to report its DNS providers.
+func (s *Service) SetModuleLister(l ModuleLister) {
+	s.modules = l
+}
+
+// DNSProviders returns the DNS providers the local running Caddy includes. known is false when Caddy isn't running
+// here or its modules couldn't be read.
+func (s *Service) DNSProviders(ctx context.Context) (providers []string, known bool) {
+	s.mu.RLock()
+	id := s.caddyContainer
+	s.mu.RUnlock()
+	if id == "" || s.modules == nil {
+		return nil, false
+	}
+	mods, err := s.moduleCache.get(ctx, s.modules, id)
+	if err != nil {
+		return nil, false
+	}
+	return dnsProvidersIn(mods), true
 }
 
 // NewService creates a new Service instance with the specified Caddy configuration directory.

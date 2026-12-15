@@ -42,6 +42,8 @@ type inputs struct {
 	settings *pb.AlertSettings
 	machines map[string]*pb.MachineAlertOverride
 	services map[string]*pb.ServiceAlertOverride
+	// certs are the certificates Caddy can serve, read by the leader only.
+	certs []Certificate
 }
 
 // scope is a set of rules a check evaluated, and which alerts of those rules it's responsible for: a firing alert in
@@ -96,6 +98,10 @@ func (e *evaluator) conditions(in inputs) ([]condition, []scope) {
 	if in.leader && in.all != nil {
 		conds = append(conds, serviceConditions(in.all, in.settings.ServiceDegraded, in.services)...)
 		scopes = append(scopes, scope{rules: map[string]bool{RuleServiceDegraded: true}})
+	}
+	if in.leader && in.all != nil && in.certs != nil {
+		conds = append(conds, certConditions(in.all, in.certs, in.settings.CertificateExpiry, in.now)...)
+		scopes = append(scopes, scope{rules: map[string]bool{RuleCertExpiry: true}})
 	}
 	return conds, scopes
 }

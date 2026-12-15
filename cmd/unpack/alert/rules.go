@@ -21,6 +21,7 @@ const settingsHelp = `Each rule takes 'on' or 'off' and settings as key=value:
   restart_loop      restarts=3 window=10m
   container_down    for=5m
   service_degraded  for=5m
+  certificate_expiry  warning=14 critical=3   (days)
   snapshot_failed, deploy_failed, build_failed   (on or off only)`
 
 func newRulesCommand() *cobra.Command {
@@ -119,6 +120,7 @@ func ruleRows(s *pb.AlertSettings) [][3]string {
 		{"snapshot_failed", onOff(s.SnapshotFailed.Enabled), ""},
 		{"deploy_failed", onOff(s.DeployFailed.Enabled), ""},
 		{"build_failed", onOff(s.BuildFailed.Enabled), ""},
+		{"certificate_expiry", onOff(s.CertificateExpiry.GetEnabled()), certText(s.CertificateExpiry)},
 	}
 }
 
@@ -128,6 +130,10 @@ func thresholdText(t *pb.AlertThreshold) string {
 
 func diskText(d *pb.DiskAlertRule) string {
 	return fmt.Sprintf("warning=%g critical=%g", d.WarningPercent, d.CriticalPercent)
+}
+
+func certText(r *pb.CertificateExpiryRule) string {
+	return fmt.Sprintf("warning=%dd critical=%dd", r.GetWarningDays(), r.GetCriticalDays())
 }
 
 func restartText(r *pb.RestartLoopRule) string {
@@ -157,6 +163,12 @@ func applyRule(s *pb.AlertSettings, rule string, args []string) error {
 		return applyArgs(args, s.DeployFailed, nil)
 	case "build_failed":
 		return applyArgs(args, s.BuildFailed, nil)
+	case "certificate_expiry":
+		if s.CertificateExpiry == nil {
+			s.CertificateExpiry = &pb.CertificateExpiryRule{}
+		}
+		r := s.CertificateExpiry
+		return applyArgs(args, r, map[string]setter{"warning": days(&r.WarningDays), "critical": days(&r.CriticalDays)})
 	}
 	return fmt.Errorf("unknown rule %q\n\n%s", rule, settingsHelp)
 }
@@ -198,6 +210,8 @@ func setEnabled(rule enabler, on bool) {
 		r.Enabled = on
 	case *pb.RestartLoopRule:
 		r.Enabled = on
+	case *pb.CertificateExpiryRule:
+		r.Enabled = on
 	}
 }
 
@@ -209,6 +223,14 @@ func seconds(dst *int64) setter {
 		}
 		*dst = int64(d / time.Second)
 		return nil
+	}
+}
+
+func days(dst *int32) setter {
+	return func(v string) error {
+		n, err := strconv.ParseInt(strings.TrimSuffix(v, "d"), 10, 32)
+		*dst = int32(n)
+		return err
 	}
 }
 

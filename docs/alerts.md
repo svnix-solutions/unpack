@@ -28,6 +28,7 @@ Every rule is on by default.
 | `snapshot_failed` | A scheduled snapshot fails, or is skipped twice in a row | | critical |
 | `deploy_failed` | A client reports a failed deploy | | warning |
 | `build_failed` | A client reports a failed build | | warning |
+| `certificate_expiry` | A certificate Caddy serves for a published hostname expires soon: renewal keeps failing, or an uploaded one needs replacing | 14 days warning, 3 days critical; scaled down for certificates valid under 90 days | warning, then critical |
 
 Some details:
 - **Memory use** is total memory minus available memory, so the page cache doesn't count.

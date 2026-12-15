@@ -45,6 +45,7 @@ const (
 	RuleSnapshotFailed  = "snapshot_failed"
 	RuleDeployFailed    = "deploy_failed"
 	RuleBuildFailed     = "build_failed"
+	RuleCertExpiry      = "certificate_expiry"
 )
 
 // Store is the cluster store's keyspace for alerts.
@@ -58,16 +59,17 @@ type Store interface {
 // DefaultSettings are the rules of a cluster that hasn't changed them: every rule on.
 func DefaultSettings() *pb.AlertSettings {
 	return &pb.AlertSettings{
-		MachineDown:     &pb.AlertRule{Enabled: true, ForSeconds: 120},
-		Cpu:             &pb.AlertThreshold{Enabled: true, Percent: 90, ForSeconds: 600},
-		Memory:          &pb.AlertThreshold{Enabled: true, Percent: 90, ForSeconds: 300},
-		Disk:            &pb.DiskAlertRule{Enabled: true, WarningPercent: 85, CriticalPercent: 95},
-		RestartLoop:     &pb.RestartLoopRule{Enabled: true, Restarts: 3, WindowSeconds: 600},
-		ContainerDown:   &pb.AlertRule{Enabled: true, ForSeconds: 300},
-		ServiceDegraded: &pb.AlertRule{Enabled: true, ForSeconds: 300},
-		SnapshotFailed:  &pb.AlertRule{Enabled: true},
-		DeployFailed:    &pb.AlertRule{Enabled: true},
-		BuildFailed:     &pb.AlertRule{Enabled: true},
+		MachineDown:       &pb.AlertRule{Enabled: true, ForSeconds: 120},
+		Cpu:               &pb.AlertThreshold{Enabled: true, Percent: 90, ForSeconds: 600},
+		Memory:            &pb.AlertThreshold{Enabled: true, Percent: 90, ForSeconds: 300},
+		Disk:              &pb.DiskAlertRule{Enabled: true, WarningPercent: 85, CriticalPercent: 95},
+		RestartLoop:       &pb.RestartLoopRule{Enabled: true, Restarts: 3, WindowSeconds: 600},
+		ContainerDown:     &pb.AlertRule{Enabled: true, ForSeconds: 300},
+		ServiceDegraded:   &pb.AlertRule{Enabled: true, ForSeconds: 300},
+		SnapshotFailed:    &pb.AlertRule{Enabled: true},
+		DeployFailed:      &pb.AlertRule{Enabled: true},
+		BuildFailed:       &pb.AlertRule{Enabled: true},
+		CertificateExpiry: &pb.CertificateExpiryRule{Enabled: true, WarningDays: 14, CriticalDays: 3},
 	}
 }
 
@@ -104,6 +106,9 @@ func fillDefaults(s *pb.AlertSettings) *pb.AlertSettings {
 	if s.BuildFailed == nil {
 		s.BuildFailed = d.BuildFailed
 	}
+	if s.CertificateExpiry == nil {
+		s.CertificateExpiry = d.CertificateExpiry
+	}
 	return s
 }
 
@@ -125,6 +130,9 @@ func validateSettings(s *pb.AlertSettings) error {
 		return err
 	}
 	if err := validateDisk(s.Disk); err != nil {
+		return err
+	}
+	if err := validateCertExpiry(s.CertificateExpiry); err != nil {
 		return err
 	}
 	return validateRestartLoop(s.RestartLoop)
@@ -149,6 +157,19 @@ func validateThreshold(name string, t *pb.AlertThreshold) error {
 	}
 	if t.ForSeconds < 0 || time.Duration(t.ForSeconds)*time.Second > maxRuleDuration {
 		return fmt.Errorf("%s: the duration must be between 0 and 24 hours", name)
+	}
+	return nil
+}
+
+func validateCertExpiry(r *pb.CertificateExpiryRule) error {
+	if r == nil {
+		return nil
+	}
+	if r.WarningDays < 1 || r.WarningDays > 90 || r.CriticalDays < 1 || r.CriticalDays > 90 {
+		return fmt.Errorf("%s: days must be between 1 and 90", RuleCertExpiry)
+	}
+	if r.CriticalDays > r.WarningDays {
+		return fmt.Errorf("%s: the critical days must be at most the warning days", RuleCertExpiry)
 	}
 	return nil
 }

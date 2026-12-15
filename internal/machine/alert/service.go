@@ -53,6 +53,13 @@ type Server struct {
 	mu sync.Mutex
 	// lastErr is the last check error, so one that repeats every check is logged once.
 	lastErr string
+	// certificates lists the certificates Caddy can serve, for the certificate expiry rule. Nil skips the rule.
+	certificates func(ctx context.Context) ([]Certificate, error)
+}
+
+// SetCertificates sets how the leader reads the certificates Caddy can serve, for the certificate expiry rule.
+func (s *Server) SetCertificates(list func(ctx context.Context) ([]Certificate, error)) {
+	s.certificates = list
 }
 
 // NewServer returns the Alerts service. metrics returns the machine's latest metrics sample, if there is one.
@@ -170,6 +177,14 @@ func (s *Server) inputs(ctx context.Context) (inputs, error) {
 		}
 		if in.all != nil && in.local == nil {
 			in.local = []Container{}
+		}
+		if s.certificates != nil {
+			if in.certs, err = s.certificates(ctx); err != nil {
+				s.log.Debug("Can't list the certificates.", "err", err)
+				in.certs = nil
+			} else if in.certs == nil {
+				in.certs = []Certificate{}
+			}
 		}
 	} else if in.local, err = s.cluster.Containers(ctx, in.me); err != nil {
 		in.local = nil

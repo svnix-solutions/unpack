@@ -3,8 +3,11 @@ package caddyconfig
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -23,6 +26,20 @@ type Server struct {
 	tls     *TLSStore
 	// global returns the caddy service's own Caddy config, empty if it has none.
 	global func(ctx context.Context) (string, error)
+	// certs has the uploaded certificates. sealReady fails while some machines don't hold the cluster key, which
+	// must seal their keys. secretValue reads a cluster secret, to check the DNS provider's credentials exist.
+	certs       *CertStore
+	sealReady   func(ctx context.Context) error
+	secretValue func(ctx context.Context, name string) ([]byte, string, error)
+}
+
+// SetCertificates sets where uploaded certificates are, how to tell they can be sealed, and how to read secrets.
+func (s *Server) SetCertificates(certs *CertStore, sealReady func(ctx context.Context) error,
+	secretValue func(ctx context.Context, name string) ([]byte, string, error),
+) {
+	s.certs = certs
+	s.sealReady = sealReady
+	s.secretValue = secretValue
 }
 
 // SetTLS sets where the cluster's TLS settings are, and how to read the caddy service's own Caddy config.
@@ -65,6 +82,16 @@ func (s *Server) GetCertificateStatus(ctx context.Context, _ *emptypb.Empty) (*p
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
+	if s.certs != nil && len(hosts) > 0 {
+		if certs, err := s.certs.List(ctx); err == nil {
+			now := time.Now()
+			for _, h := range hosts {
+				if c := certForHost(certs, h.Hostname, now); c != nil {
+					h.Uploaded = c.Info.Name
+				}
+			}
+		}
+	}
 	return &pb.CertificateStatusResponse{Messages: []*pb.MachineCertificateStatus{{
 		Hostnames:   hosts,
 		Unavailable: unavailable,
@@ -90,8 +117,30 @@ func (s *Server) SetTLSSettings(ctx context.Context, req *pb.CaddyTLSSettings) (
 	}
 	req.Email = strings.TrimSpace(req.Email)
 	req.Ca = strings.TrimSpace(req.Ca)
+	if req.Dns != nil && req.Dns.Provider == "" && len(req.Dns.Secrets) == 0 && len(req.Dns.Options) == 0 {
+		req.Dns = nil
+	}
 	if err := ValidateTLSSettings(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if usesDNS(req) {
+		if s.secretValue != nil {
+			for _, param := range slices.Sorted(maps.Keys(req.Dns.Secrets)) {
+				name := req.Dns.Secrets[param]
+				if _, _, err := s.secretValue(ctx, name); err != nil {
+					if status.Code(err) == codes.NotFound || errors.Is(err, store.ErrKeyNotFound) {
+						return nil, status.Errorf(codes.InvalidArgument,
+							"the secret %s for %s isn't stored: add it first", name, param)
+					}
+					return nil, status.Errorf(codes.Internal, "read the secret %s: %v", name, err)
+				}
+			}
+		}
+		if providers, known := s.service.DNSProviders(ctx); known && !slices.Contains(providers, req.Dns.Provider) {
+			return nil, status.Errorf(codes.FailedPrecondition, "the running Caddy has no %s DNS provider: build "+
+				"Caddy from svnix-solutions/unpack-apps (caddy/) with DNS_PROVIDERS including %s, and deploy it",
+				req.Dns.Provider, req.Dns.Provider)
+		}
 	}
 	if err := s.tls.Put(ctx, req); err != nil {
 		return nil, status.Errorf(codes.Internal, "store TLS settings: %v", err)
@@ -108,7 +157,58 @@ func (s *Server) tlsStatus(ctx context.Context, settings *pb.CaddyTLSSettings) (
 		}
 		out.OverriddenBy = IssuerOverrides(global)
 	}
+	out.DnsProviders, out.DnsProvidersKnown = s.service.DNSProviders(ctx)
 	return out, nil
+}
+
+// ListUploadedCertificates returns the uploaded certificates without their keys.
+func (s *Server) ListUploadedCertificates(ctx context.Context, _ *emptypb.Empty) (*pb.ListUploadedCertificatesResponse, error) {
+	if s.certs == nil {
+		return nil, status.Error(codes.Unimplemented, "uploaded certificates aren't available on this machine")
+	}
+	certs, err := s.certs.List(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list uploaded certificates: %v", err)
+	}
+	out := &pb.ListUploadedCertificatesResponse{Certificates: make([]*pb.UploadedCertificate, len(certs))}
+	for i, c := range certs {
+		out.Certificates[i] = c.Info
+	}
+	return out, nil
+}
+
+// PutUploadedCertificate checks and stores a certificate with its key, sealed with the cluster key.
+func (s *Server) PutUploadedCertificate(ctx context.Context, req *pb.PutUploadedCertificateRequest) (*pb.UploadedCertificate, error) {
+	if s.certs == nil {
+		return nil, status.Error(codes.Unimplemented, "uploaded certificates aren't available on this machine")
+	}
+	if _, err := ParseUploadedCert(req.Name, req.Chain, req.Key); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if s.sealReady != nil {
+		if err := s.sealReady(ctx); err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "can't store certificate keys yet: %v", err)
+		}
+	}
+	info, err := s.certs.Put(ctx, req.Name, req.Chain, req.Key, time.Now())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "store the certificate: %v", err)
+	}
+	return info, nil
+}
+
+// RemoveUploadedCertificate removes an uploaded certificate.
+func (s *Server) RemoveUploadedCertificate(ctx context.Context, req *pb.RemoveUploadedCertificateRequest) (*emptypb.Empty, error) {
+	if s.certs == nil {
+		return nil, status.Error(codes.Unimplemented, "uploaded certificates aren't available on this machine")
+	}
+	if err := s.certs.Remove(ctx, req.Name); err != nil {
+		if errors.Is(err, store.ErrKeyNotFound) {
+			return nil, status.Errorf(codes.NotFound, "no uploaded certificate %q", req.Name)
+		}
+		return nil, status.Errorf(codes.Internal, "remove the certificate: %v", err)
+	}
+	return &emptypb.Empty{}, nil
 }
 
 // CaddyServiceConfig returns a function that reads the caddy service's own Caddy config from the cluster store: that

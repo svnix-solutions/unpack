@@ -20,6 +20,9 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
@@ -44,6 +47,7 @@ type testCaddyAdmin struct {
 	mu                    sync.Mutex
 	adaptRequests         []string
 	loadCount             int
+	forcedLoads           int
 	rejectAdaptContaining string
 	rejectLoad            bool
 }
@@ -68,6 +72,9 @@ func (a *testCaddyAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/load":
 		a.mu.Lock()
 		a.loadCount++
+		if r.Header.Get("Cache-Control") == "must-revalidate" {
+			a.forcedLoads++
+		}
 		reject := a.rejectLoad
 		a.mu.Unlock()
 		if reject {
@@ -258,6 +265,37 @@ func TestController_GenerateAndLoadCaddyfile(t *testing.T) {
 		assert.NotContains(t, string(saved), "10.210.0.3:8080")
 		_, loads = admin.snapshot()
 		assert.Equal(t, 2, loads)
+	})
+
+	t.Run("forces a reload when an uploaded certificate is replaced", func(t *testing.T) {
+		admin := &testCaddyAdmin{}
+		controller := testController(t, testAdminServer(t, admin.ServeHTTP))
+		caddyCtr := newContainerRecordWithCaddyConfig("caddy", "10.210.0.2", "{\n\tstorage uncloud\n}",
+			"test-machine-id", time.Now())
+		app := newContainerRecordWithPorts("web", "10.210.0.3", []string{"shop.example.com:8080/https"},
+			"test-machine-id")
+		records := []store.ContainerRecord{caddyCtr, app}
+		now := time.Now()
+		chain, key := testCert(t, now, now.Add(24*time.Hour), "shop.example.com")
+		cert := func(rev string) []UploadedCert {
+			return []UploadedCert{{Info: &pb.UploadedCertificate{Name: "shop", Names: []string{"shop.example.com"},
+				NotAfter: timestamppb.New(now.Add(24 * time.Hour))}, Chain: chain, Key: key, Revision: rev}}
+		}
+		controller.certs = cert("1")
+
+		require.NoError(t, controller.generateAndLoadCaddyfile(context.Background(), records))
+		require.NoError(t, controller.generateAndLoadCaddyfile(context.Background(), records))
+		_, loads := admin.snapshot()
+		assert.Equal(t, 1, loads, "nothing changed: no reload")
+
+		// Same name, same Caddyfile, new files: Caddy has to read them again.
+		controller.certs = cert("2")
+		require.NoError(t, controller.generateAndLoadCaddyfile(context.Background(), records))
+		admin.mu.Lock()
+		loads, forced := admin.loadCount, admin.forcedLoads
+		admin.mu.Unlock()
+		assert.Equal(t, 2, loads)
+		assert.Equal(t, 2, forced, "the first load wrote files too")
 	})
 
 	t.Run("rejects invalid globals without loading or replacing the saved file", func(t *testing.T) {

@@ -219,6 +219,8 @@ type Machine struct {
 	sealing *sealing.Sealing
 	// secrets stores the cluster secrets.
 	secrets *secrets.Server
+	// caddyCerts stores the certificates uploaded for Caddy.
+	caddyCerts *caddyconfig.CertStore
 	// sealedStores are the keyspaces whose credentials are sealed, for migrating values stored before sealing.
 	sealedStores []*sealing.Keyspace
 
@@ -369,6 +371,25 @@ func NewMachine(config *Config) (*Machine, error) {
 		return nil, fmt.Errorf("create namespaced cluster store for TLS settings: %w", err)
 	}
 	caddyServer.SetTLS(caddyconfig.NewTLSStore(caddyTLS), caddyconfig.CaddyServiceConfig(corroStore))
+	caddyCerts, err := corroStore.Keyspace(caddyconfig.CertsNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for uploaded certificates: %w", err)
+	}
+	// Uploaded certificates hold private keys: their records are sealed, and stored only once they can be.
+	sealedCerts := sealing.NewKeyspace(caddyCerts, m.sealing, caddyconfig.CertsNamespace, func(string) bool { return true })
+	m.sealedStores = append(m.sealedStores, sealedCerts)
+	m.caddyCerts = caddyconfig.NewCertStore(sealedCerts)
+	caddyServer.SetCertificates(m.caddyCerts, func(ctx context.Context) error {
+		st, err := m.sealing.Status(ctx)
+		if err != nil {
+			return err
+		}
+		if !st.Ready {
+			return fmt.Errorf("%w: waiting for %v", sealing.ErrNotReady, st.Waiting)
+		}
+		return nil
+	}, m.secrets.Value)
+	m.caddyService.SetModuleLister(caddyconfig.DockerModuleLister(config.DockerClient))
 	m.caddyService.SetCertificateSources(DefaultCaddyAdminSockPath,
 		func(ctx context.Context, containerID string) (<-chan api.LogEntry, error) {
 			return m.dockerService.ContainerLogs(ctx, containerID, api.ServiceLogsOptions{Follow: true})
@@ -439,6 +460,9 @@ func NewMachine(config *Config) (*Machine, error) {
 	m.alerts = alert.NewServer(sealedAlertStore, alertCluster{cluster: c, store: corroStore}, m.stats.Latest,
 		func() string { return m.state.ID })
 	snapshotServer.SetAlerts(m.alerts)
+	m.alerts.SetCertificates(func(ctx context.Context) ([]alert.Certificate, error) {
+		return listCaddyCertificates(ctx, caddyStorageServer, m.caddyCerts)
+	})
 
 	machineAPIServer := grpc.NewServer(grpc.StreamInterceptor(streamCanceller.Interceptor))
 	pb.RegisterMachineServer(machineAPIServer, m)
@@ -661,6 +685,7 @@ func (m *Machine) Run(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("create caddyconfig controller: %w", err)
 			}
+			caddyconfigCtrl.SetTLSSources(m.caddyCerts, m.secrets.Value)
 
 			dnsResolver := dns.NewClusterResolver(m.store)
 			dnsServer, err := dns.NewServer(

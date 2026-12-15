@@ -48,7 +48,7 @@ var caDirectories = map[string]string{
 
 // issuerOptions are the global options that choose the issuer, email or CA. When the caddy service's own config sets
 // any of them, it wins over the cluster's TLS settings.
-var issuerOptions = []string{"email", "acme_ca", "acme_ca_root", "acme_eab", "cert_issuer", "local_certs"}
+var issuerOptions = []string{"email", "acme_ca", "acme_ca_root", "acme_eab", "cert_issuer", "local_certs", "acme_dns"}
 
 // TLSDirectory returns the ACME directory that settings choose, empty for Caddy's default.
 func TLSDirectory(s *pb.CaddyTLSSettings) string {
@@ -82,6 +82,9 @@ func ValidateTLSSettings(s *pb.CaddyTLSSettings) error {
 	}
 	if s.Ca == CAZeroSSL && s.Email == "" {
 		return errors.New("ZeroSSL needs an email address")
+	}
+	if err := validateDNSChallenge(s.Dns); err != nil {
+		return err
 	}
 	if s.CaRoot != "" {
 		if !custom {
@@ -138,6 +141,10 @@ func tlsOptions(s *pb.CaddyTLSSettings) []string {
 	}
 	if s.CaRoot != "" {
 		opts = append(opts, "acme_ca_root "+caRootContainerPath)
+	}
+	if usesDNS(s) && s.Dns.AllHostnames {
+		// One option over several lines: the block's lines are indented with the rest.
+		opts = append(opts, strings.ReplaceAll(dnsDirective("acme_dns", s.Dns, ""), "\n", "\n\t"))
 	}
 	return opts
 }

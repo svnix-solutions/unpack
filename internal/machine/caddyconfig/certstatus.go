@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -170,6 +171,9 @@ func (s *Service) WatchCaddyContainer(ctx context.Context, containerID string) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	s.caddyContainer = containerID
+	s.mu.Unlock()
 	s.attempts.mu.Lock()
 	defer s.attempts.mu.Unlock()
 	if s.attempts.containerID == containerID {
@@ -289,14 +293,7 @@ func servedCertificate(ctx context.Context, addr, host string) (*pb.ServedCertif
 	}
 	leaf := certs[0]
 	sum := sha256.Sum256(leaf.Raw)
-	issuer := leaf.Issuer.CommonName
-	if len(leaf.Issuer.Organization) > 0 {
-		if issuer == "" {
-			issuer = leaf.Issuer.Organization[0]
-		} else {
-			issuer = leaf.Issuer.Organization[0] + " (" + issuer + ")"
-		}
-	}
+	issuer := issuerName(leaf)
 	return &pb.ServedCertificate{
 		Subject:   leaf.Subject.CommonName,
 		Names:     leaf.DNSNames,
@@ -360,4 +357,17 @@ func attemptProto(at *attempt) *pb.CertificateAttempt {
 		p.NextRetry = timestamppb.New(at.nextRetry)
 	}
 	return p
+}
+
+// issuerName names a certificate's issuer: its organization and common name, as "Org (CN)", or whichever it has.
+func issuerName(c *x509.Certificate) string {
+	issuer := c.Issuer.CommonName
+	if len(c.Issuer.Organization) > 0 {
+		if issuer == "" {
+			issuer = c.Issuer.Organization[0]
+		} else {
+			issuer = c.Issuer.Organization[0] + " (" + issuer + ")"
+		}
+	}
+	return issuer
 }
