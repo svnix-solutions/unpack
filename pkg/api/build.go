@@ -65,3 +65,30 @@ type BuildResult struct {
 	// HostKey is the ssh server's host key in known_hosts format, for ssh repositories.
 	HostKey string
 }
+
+// FetchFilesOptions names files to read from a git repository at a ref, as a machine clones it for a build.
+type FetchFilesOptions struct {
+	// RepoURL, SSHKey, KnownHosts, Token and TokenUser are as in BuildImageOptions.
+	RepoURL    string
+	SSHKey     string
+	KnownHosts string
+	Token      string
+	TokenUser  string
+	// Ref is a branch, tag or full commit SHA. Empty means the default branch.
+	Ref string
+	// Paths are relative to the repository root: at most 32 files, 1 MiB each and 3 MiB in all.
+	Paths []string
+	// Timeout bounds the clone. Zero means the machine's default (2 minutes).
+	Timeout time.Duration
+}
+
+// FetchedFiles are files read from a repository at a commit.
+type FetchedFiles struct {
+	// Commit is the full SHA the files were read at.
+	Commit string
+	// Files are the contents by cleaned path, and Paths are the cleaned paths in the order asked for.
+	Files map[string][]byte
+	Paths []string
+	// HostKey is the ssh server's host key in known_hosts format, for ssh repositories.
+	HostKey string
+}

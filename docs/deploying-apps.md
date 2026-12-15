@@ -121,6 +121,24 @@ one build at a time (`ResourceExhausted` for another), stops after the timeout (
 stays on the machine. Pushing needs Docker's containerd image store on the receiving machines, like
 `unpack image push`.
 
+### Reading files from git
+
+`FetchFiles`, on the same service, reads files from a repository at a ref without building, for example a Compose
+file to deploy. It takes the same repository, credentials, host key and ref as `BuildImage`, and returns the
+commit the ref resolved to, each file, and for ssh the server's host key. The machine clones without a working tree
+and deletes the clone afterwards. It doesn't wait for a build that's running on the machine.
+
+- At most 32 files, 1 MiB each and 3 MiB in all, and 2 minutes by default (at most 10).
+- Paths are relative to the repository root. A symlink is followed, in directories too, while it stays in the
+  repository. A missing file fails with `NotFound` naming it.
+
+From a shell, `unpack repo fetch` does the same:
+
+```sh
+unpack repo fetch ssh://git@git.example.com/shop.git compose.yaml deploy/compose.prod.yaml \
+  --ref v1.2.0 -i deploy_key --known-hosts known_hosts -o fetched
+```
+
 ## Volumes
 
 Named volumes live on one machine. Create them first, or let `deploy` create them where the container is

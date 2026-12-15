@@ -67,6 +67,8 @@ build containers, not on the host.
   repository can't make the machine send its own files to the build.
 - Credentials (a token or an SSH key) are held in memory for the build and never written to disk. Use read-only
   deploy keys.
+- `FetchFiles` follows the same rules, and returns only files from the repository: a symlink that points out of it is
+  refused, as are paths with `..` or a leading `/`.
 - For ssh, give the trusted host keys. Without them the server's key is trusted on first use and returned, so
   the caller can pin it; a key that doesn't match a pinned one fails the build.
 

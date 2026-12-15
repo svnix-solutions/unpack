@@ -3,8 +3,8 @@
 #
 # Creates fresh VMs unpack-edge, unpack-node1 and unpack-node2 (deleting any old ones with those names), then:
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
-# real join service, deploys an app across all three, builds an image from a git repository served over ssh,
-# snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
+# real join service, deploys an app across all three, builds an image from a git repository served over ssh and
+# reads files from it, snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
 # sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
 # gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
 # provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
@@ -140,13 +140,32 @@ commits=$(sh_ "$NODE1_VM" 'set -e
 sh_ "$probe" "cd /tmp/unpack && sudo PYTHONPATH=/tmp/pydeps timeout 900 python3 test/build_api.py \
   /run/unpack/api/uncloud.sock smoke-1 node-1 ssh://gitsrv@$NODE1/home/gitsrv/app.git /tmp/deploy /tmp/other $commits" \
   >"$S/build-api.log" 2>&1
-check "build API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/build-api.log")" = 5
+check "build API through the proxy: 8 checks pass" test "$(grep -c ^PASS "$S/build-api.log")" = 8
 check "built image runs on the machine it was pushed to" \
   sh_ "$NODE1_VM" 'sudo docker run --rm e2e/app:latest | grep -qx "built by unpack v2"'
 v1=${commits#* }
 check "built images stay on the building machine" sh_ $EDGE_VM "sudo docker run --rm e2e/app:latest | grep -qx 'built by unpack v2' &&
   sudo docker run --rm e2e/app:${v1:0:12} | grep -qx 'built by unpack v1'"
 check "build checkouts are cleaned up" sh_ $EDGE_VM '! sudo ls /tmp | grep -q unpack-build-'
+
+# 'unpack repo fetch' on the edge machine's CLI, cloning on node-1: trust the host key on first use, then pin it.
+limactl copy "$probe:/tmp/deploy" "$S/deploy" && limactl copy "$S/deploy" "$EDGE_VM:/tmp/deploy"
+app_url=ssh://gitsrv@$NODE1/home/gitsrv/app.git
+sh_ $EDGE_VM "unpack repo fetch $app_url msg.txt --ref v1 -i /tmp/deploy -m node-1" >"$S/fetch-1.out" 2>"$S/fetch-1.err"
+check "repo fetch prints a file at a tag" grep -qx "built by unpack v1" "$S/fetch-1.out"
+check "and the commit and the server's host key" sh -c "grep -qx 'Commit: $v1' '$S/fetch-1.err' &&
+  grep -q '^Host key: ' '$S/fetch-1.err'"
+sed -n 's/^Host key: //p' "$S/fetch-1.err" >"$S/known_hosts"
+limactl copy "$S/known_hosts" "$EDGE_VM:/tmp/known_hosts"
+check "repo fetch writes files at the default branch with the pinned key" sh_ $EDGE_VM "rm -rf /tmp/fetched &&
+  unpack repo fetch $app_url msg.txt Dockerfile -i /tmp/deploy --known-hosts /tmp/known_hosts -m node-1 -o /tmp/fetched &&
+  grep -qx 'built by unpack v2' /tmp/fetched/msg.txt && grep -q busybox /tmp/fetched/Dockerfile"
+bad_ref=refused
+sh_ $EDGE_VM "unpack repo fetch $app_url msg.txt --ref nope -i /tmp/deploy -m node-1" >"$S/fetch-bad.txt" 2>&1 &&
+  bad_ref=fetched
+check "repo fetch refuses a ref the repository doesn't have" sh -c "test $bad_ref = refused &&
+  grep -q 'no branch or tag named' '$S/fetch-bad.txt'"
+check "fetch clones are cleaned up" sh_ "$NODE1_VM" '! sudo ls /tmp | grep -q unpack-fetch-'
 
 echo "== 6c. Metrics"
 # Every machine runs a hello replica from step 6. Takes about 2 minutes, to wait for a per-minute rollup.

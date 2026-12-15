@@ -8,6 +8,7 @@ import (
 
 	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/pkg/api"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -17,8 +18,13 @@ import (
 func (cli *Client) BuildImage(
 	ctx context.Context, machine string, opts api.BuildImageOptions, onEvent func(api.BuildEvent),
 ) (api.BuildResult, error) {
+	auth, err := gitAuth(opts.SSHKey, opts.KnownHosts, opts.Token, opts.TokenUser)
+	if err != nil {
+		return api.BuildResult{}, err
+	}
 	req := &pb.BuildImageRequest{
 		RepoUrl:     opts.RepoURL,
+		Auth:        auth,
 		Ref:         opts.Ref,
 		ContextPath: opts.ContextPath,
 		Dockerfile:  opts.Dockerfile,
@@ -26,18 +32,6 @@ func (cli *Client) BuildImage(
 		Target:      opts.Target,
 		Image:       opts.Image,
 		ExtraTag:    opts.ExtraTag,
-	}
-	switch {
-	case opts.SSHKey != "" && opts.Token != "":
-		return api.BuildResult{}, errors.New("give an SSH key or a token, not both")
-	case opts.SSHKey != "":
-		req.Auth = &pb.GitAuth{Method: &pb.GitAuth_Ssh{Ssh: &pb.GitSSHAuth{
-			PrivateKey: opts.SSHKey, KnownHosts: opts.KnownHosts,
-		}}}
-	case opts.Token != "":
-		req.Auth = &pb.GitAuth{Method: &pb.GitAuth_Token{Token: &pb.GitTokenAuth{
-			Username: opts.TokenUser, Token: opts.Token,
-		}}}
 	}
 	if opts.Timeout > 0 {
 		req.Timeout = durationpb.New(opts.Timeout)
@@ -90,6 +84,50 @@ func (cli *Client) BuildImage(
 			}
 		}
 	}
+}
+
+// FetchFiles reads files from a git repository at a ref on the machine (name or ID). An empty machine is the one the
+// client is connected to. The machine clones the repository and removes the clone afterwards.
+func (cli *Client) FetchFiles(
+	ctx context.Context, machine string, opts api.FetchFilesOptions,
+) (api.FetchedFiles, error) {
+	auth, err := gitAuth(opts.SSHKey, opts.KnownHosts, opts.Token, opts.TokenUser)
+	if err != nil {
+		return api.FetchedFiles{}, err
+	}
+	req := &pb.FetchFilesRequest{RepoUrl: opts.RepoURL, Auth: auth, Ref: opts.Ref, Paths: opts.Paths}
+	if opts.Timeout > 0 {
+		req.Timeout = durationpb.New(opts.Timeout)
+	}
+
+	if machine == "" {
+		ctx = metadata.NewOutgoingContext(ctx, outgoingMetadataWithoutProxyTargets(ctx))
+	} else {
+		ctx = ProxySingleMachineContext(ctx, machine)
+	}
+	resp, err := cli.build.FetchFiles(ctx, req)
+	if err != nil {
+		return api.FetchedFiles{}, err
+	}
+	out := api.FetchedFiles{Commit: resp.Commit, HostKey: resp.HostKey, Files: make(map[string][]byte, len(resp.Files))}
+	for _, f := range resp.Files {
+		out.Paths = append(out.Paths, f.Path)
+		out.Files[f.Path] = f.Content
+	}
+	return out, nil
+}
+
+// gitAuth returns the request auth for an SSH key or a token, or nil for neither.
+func gitAuth(sshKey, knownHosts, token, tokenUser string) (*pb.GitAuth, error) {
+	switch {
+	case sshKey != "" && token != "":
+		return nil, errors.New("give an SSH key or a token, not both")
+	case sshKey != "":
+		return &pb.GitAuth{Method: &pb.GitAuth_Ssh{Ssh: &pb.GitSSHAuth{PrivateKey: sshKey, KnownHosts: knownHosts}}}, nil
+	case token != "":
+		return &pb.GitAuth{Method: &pb.GitAuth_Token{Token: &pb.GitTokenAuth{Username: tokenUser, Token: token}}}, nil
+	}
+	return nil, nil
 }
 
 func buildPhaseFromProto(p pb.BuildPhase_Phase) api.BuildPhase {

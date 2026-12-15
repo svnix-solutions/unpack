@@ -3,7 +3,7 @@
 The repository is served over ssh by a git-shell user on another machine, with a deploy key:
   python3 test/build_api.py SOCKET BUILD_MACHINE PUSH_MACHINE REPO_URL KEY OTHER_KEY HEAD_COMMIT V1_COMMIT
 KEY is authorised for the repository, OTHER_KEY isn't. Needs grpcio and grpcio-tools. Prints PASS lines; exits
-non-zero on the first failure.
+non-zero on the first failure. Also checks FetchFiles, which reads files from the same repository.
 """
 import os, sys, tempfile
 import grpc
@@ -88,3 +88,29 @@ ok("BuildImage fails to clone with a key the repository doesn't accept")
 expect_error(B.BuildImageRequest(repo_url="http://example.com/app.git", image="e2e/app"),
              grpc.StatusCode.INVALID_ARGUMENT, "only https:// and ssh://")
 ok("BuildImage refuses plain http repositories")
+
+host_key = result.host_key
+fetched = stub.FetchFiles(B.FetchFilesRequest(
+    repo_url=url, auth=ssh_auth(key, host_key), ref="v1", paths=["msg.txt", "./Dockerfile"]),
+    metadata=ON_BUILDER, timeout=120)
+assert fetched.commit == v1, fetched.commit
+assert [f.path for f in fetched.files] == ["msg.txt", "Dockerfile"], fetched.files
+assert fetched.files[0].content == b"built by unpack v1\n" and b"FROM busybox" in fetched.files[1].content, fetched
+ok("FetchFiles reads files at a tag over ssh with the pinned host key")
+
+try:
+    stub.FetchFiles(B.FetchFilesRequest(repo_url=url, auth=ssh_auth(key, host_key), paths=["missing.yaml"]),
+                    metadata=ON_BUILDER, timeout=120)
+    raise AssertionError("fetched a missing file")
+except grpc.RpcError as e:
+    assert e.code() == grpc.StatusCode.NOT_FOUND and "missing.yaml" in e.details(), (e.code(), e.details())
+ok("FetchFiles names a file the commit doesn't have")
+
+try:
+    stub.FetchFiles(B.FetchFilesRequest(repo_url=url, auth=ssh_auth(key, host_key), ref="nope", paths=["msg.txt"]),
+                    metadata=ON_BUILDER, timeout=120)
+    raise AssertionError("fetched a missing ref")
+except grpc.RpcError as e:
+    assert e.code() == grpc.StatusCode.FAILED_PRECONDITION and 'no branch or tag named "nope"' in e.details(), \
+        (e.code(), e.details())
+ok("FetchFiles refuses a ref the repository doesn't have")
