@@ -26,6 +26,7 @@ real on it.
 | TCP 51002 | localhost only | Corrosion API (bearer token) |
 | TCP 51500 | Machines only, see below | Image registry |
 | UDP/TCP 53 | Machine IP `10.210.N.1` | Internal DNS |
+| TCP 51080 | Machine IP `10.210.N.1` | Webhook receiver, for Caddy; see [Webhooks](webhooks.md) |
 
 `unpackd` adds an `UNPACK-INPUT` chain to iptables for the WireGuard, API, gossip and registry rules. It
 doesn't install a default-deny firewall: anything else listening on the host stays reachable as before.

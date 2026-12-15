@@ -15,6 +15,7 @@ import (
 
 	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/internal/fs"
+	"github.com/svnix-solutions/unpack/internal/machine/hooks"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
 	"github.com/svnix-solutions/unpack/pkg/api"
 )
@@ -64,6 +65,16 @@ type Controller struct {
 	certs       []UploadedCert
 	// tlsFiles identifies the uploaded certificates and DNS credentials written for the last loaded Caddyfile.
 	lastTLSFiles string
+	// hookUpstream is this machine's webhook receiver, empty for none. hookHostname is the hostname the webhooks are
+	// served on, and lastHookHostname that of the last loaded Caddyfile.
+	hookUpstream     string
+	hookHostname     string
+	lastHookHostname string
+}
+
+// SetHookReceiver sets the address of this machine's webhook receiver, for the webhook hostname's site.
+func (c *Controller) SetHookReceiver(addr string) {
+	c.hookUpstream = addr
 }
 
 // SetTLSSources sets where the controller reads uploaded certificates and the secrets holding DNS credentials.
@@ -150,6 +161,34 @@ func (c *Controller) Run(ctx context.Context) error {
 		}
 	}
 	subscribeTLS()
+	// The webhook hostname is watched like the TLS settings.
+	hooksKV, err := c.store.Keyspace(hooks.Namespace)
+	if err != nil {
+		return fmt.Errorf("open hook settings keyspace: %w", err)
+	}
+	var hookChanges <-chan store.KeyEvent
+	subscribeHooks := func() {
+		if _, ch, err := hooksKV.Subscribe(ctx, hooks.SettingsKey, store.KeyspaceSubscribeOptions{}); err != nil {
+			c.log.Warn("Failed to subscribe to the webhook settings, will retry.", "err", err)
+		} else {
+			hookChanges = ch
+		}
+	}
+	if c.hookUpstream != "" {
+		subscribeHooks()
+	}
+	loadHooks := func() {
+		if c.hookUpstream == "" {
+			return
+		}
+		h, err := hooks.Hostname(ctx, hooksKV)
+		if err != nil {
+			c.log.Error("Failed to read the webhook hostname, keeping the previous one.", "err", err)
+			return
+		}
+		c.hookHostname = h
+	}
+	loadHooks()
 	loadTLS := func() {
 		s, err := tlsStore.Get(ctx)
 		if err != nil {
@@ -239,6 +278,15 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.log.Info("Uploaded certificates changed, regenerating Caddy configuration.")
 			loadTLS()
 			reconcile(true)
+		case ev, ok := <-hookChanges:
+			if !ok || (ev.Err != nil && ev.Key == "") {
+				c.log.Warn("Subscription to the webhook settings ended, will renew it.")
+				hookChanges = nil
+				continue
+			}
+			c.log.Info("Webhook hostname changed, regenerating Caddy configuration.")
+			loadHooks()
+			reconcile(true)
 		case <-periodic.C:
 			if tlsChanges == nil {
 				subscribeTLS()
@@ -246,7 +294,11 @@ func (c *Controller) Run(ctx context.Context) error {
 			if certChanges == nil && c.certStore != nil {
 				subscribeCerts()
 			}
+			if hookChanges == nil && c.hookUpstream != "" {
+				subscribeHooks()
+			}
 			loadTLS()
+			loadHooks()
 			reconcile(true)
 		case <-retryC:
 			reconcile(false)
@@ -301,6 +353,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	}
 	c.generator.SetTLSSettings(c.tls)
 	c.generator.SetUploadedCerts(c.certs)
+	c.generator.SetHookSite(c.hookHostname, c.hookUpstream)
 
 	saved, readErr := os.ReadFile(c.caddyfilePath)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -342,6 +395,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 		c.lastGlobal == caddyCtr.ServiceSpec.CaddyConfig() &&
 		equalTLS(c.lastTLS, c.tls) &&
 		c.lastTLSFiles == tlsFiles &&
+		c.lastHookHostname == c.hookHostname &&
 		slices.EqualFunc(fingerprint, c.lastFingerprint, containerFingerprint.Equal) {
 		// No changes to the inputs that affect the generated Caddyfile, so no reload is needed.
 		return nil
@@ -372,6 +426,7 @@ func (c *Controller) generateAndLoadCaddyfile(ctx context.Context, containers []
 	c.lastSavedBody = caddyfileBody(caddyfile)
 	c.lastTLS = c.tls
 	c.lastTLSFiles = tlsFiles
+	c.lastHookHostname = c.hookHostname
 	c.log.Info("New Caddy configuration loaded into local Caddy instance.", "path", c.caddyfilePath)
 
 	return nil

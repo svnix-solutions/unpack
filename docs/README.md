@@ -16,6 +16,7 @@ every machine runs the same daemon, and you deploy with Docker Compose files.
 | [Metrics](metrics.md) | know what resource usage each machine collects and keeps, and how to read it |
 | [Certificates and TLS](tls.md) | see the certificates Caddy serves and their errors, and choose the ACME CA and email |
 | [Secrets](secrets.md) | store secrets in the cluster and give them to services as files or environment variables |
+| [Webhooks](webhooks.md) | receive a git host's push events, or other webhooks, for a client the internet can't reach |
 | [Volume snapshots](snapshots.md) | snapshot volumes to S3 or a file, encrypted, and restore them |
 | [Alerts](alerts.md) | get notified by webhook, Slack, email, Discord, Teams or Telegram when machines, containers or snapshots go wrong |
 | [Operations](operations.md) | ports, files, logs, upgrades and troubleshooting |

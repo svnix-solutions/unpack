@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Hooks receives webhooks, such as a git host's push events, for a client the internet can't reach. Once a hostname
+// is set, every machine's Caddy serves https://<hostname>/<hook> and passes each request to its machine. The machine
+// checks the request against the cluster secret hook/<hook>, and keeps it in the cluster store until a client lists
+// and deletes it. A hook exists while its secret does.
+//
+// A request is accepted when it carries either:
+//   - X-Hub-Signature-256: sha256=<the body's HMAC-SHA256, keyed with the secret>, as GitHub, Gitea and Forgejo send;
+//   - X-Gitlab-Token: the secret, as GitLab sends.
+service Hooks {
+  // GetHookSettings returns the hostname the hooks are served on.
+  rpc GetHookSettings(google.protobuf.Empty) returns (HookSettings);
+  // SetHookSettings sets the hostname. An empty hostname stops serving the hooks; deliveries already kept stay.
+  rpc SetHookSettings(HookSettings) returns (HookSettings);
+  // ListHookDeliveries returns the kept deliveries, oldest first.
+  rpc ListHookDeliveries(ListHookDeliveriesRequest) returns (ListHookDeliveriesResponse);
+  // DeleteHookDeliveries deletes deliveries, once the client has handled them. Unknown IDs are ignored.
+  rpc DeleteHookDeliveries(DeleteHookDeliveriesRequest) returns (google.protobuf.Empty);
+}
+
+message HookSettings {
+  // Hostname is a DNS name that points at the cluster's machines, such as hooks.example.com. Empty when unset.
+  string hostname = 1;
+}
+
+message HookDelivery {
+  // ID orders deliveries by the time they were received.
+  string id = 1;
+  // Hook is the name from the URL path.
+  string hook = 2;
+  google.protobuf.Timestamp received_at = 3;
+  // Source is github (an X-Hub-Signature-256 signature) or gitlab (an X-Gitlab-Token).
+  string source = 4;
+  // Event is the event header: X-GitHub-Event, X-Gitea-Event or X-Gitlab-Event, such as push.
+  string event = 5;
+  // DeliveryID is the sender's ID for the delivery: X-GitHub-Delivery, X-Gitea-Delivery or X-Gitlab-Event-UUID.
+  string delivery_id = 6;
+  // Body is the request body, at most 1 MiB.
+  bytes body = 7;
+}
+
+message ListHookDeliveriesRequest {
+  // Hook limits the list to one hook's deliveries. Empty lists every hook's.
+  string hook = 1;
+}
+
+message ListHookDeliveriesResponse {
+  repeated HookDelivery deliveries = 1;
+}
+
+message DeleteHookDeliveriesRequest {
+  repeated string ids = 1;
+}

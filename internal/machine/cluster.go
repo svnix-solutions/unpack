@@ -20,6 +20,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/dns"
 	"github.com/svnix-solutions/unpack/internal/machine/docker"
 	"github.com/svnix-solutions/unpack/internal/machine/firewall"
+	"github.com/svnix-solutions/unpack/internal/machine/hooks"
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
@@ -67,6 +68,8 @@ type clusterController struct {
 	unregistry *unregistry.Registry
 
 	metricsServer *metrics.Server
+	// hookReceiver receives webhooks passed on by Caddy.
+	hookReceiver *hooks.Receiver
 
 	// stopped is a channel that is closed when the controller is stopped.
 	stopped chan struct{}
@@ -86,6 +89,7 @@ func newClusterController(
 	dnsResolver *dns.ClusterResolver,
 	unregistry *unregistry.Registry,
 	metricsServer *metrics.Server,
+	hookReceiver *hooks.Receiver,
 ) (*clusterController, error) {
 	slog.Info("Starting WireGuard network.")
 	wgnet, err := network.NewWireGuardNetwork()
@@ -113,6 +117,7 @@ func newClusterController(
 		dnsResolver:        dnsResolver,
 		unregistry:         unregistry,
 		metricsServer:      metricsServer,
+		hookReceiver:       hookReceiver,
 		stopped:            make(chan struct{}),
 	}, nil
 }
@@ -201,6 +206,15 @@ func (cc *clusterController) Run(ctx context.Context) error {
 		slog.Info("Starting metrics server.")
 		if err := cc.metricsServer.Run(ctx); err != nil {
 			return fmt.Errorf("metrics server failed: %w", err)
+		}
+		return nil
+	})
+
+	errGroup.Go(func() error {
+		slog.Info("Starting webhook receiver.")
+		// Without it only the webhooks stop, so the machine carries on.
+		if err := cc.hookReceiver.Run(ctx); err != nil {
+			slog.Error("Webhook receiver failed.", "err", err)
 		}
 		return nil
 	})
