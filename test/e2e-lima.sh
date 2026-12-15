@@ -609,6 +609,49 @@ wait_rows "$S/certs-4.json" new.e2e.test "$new_ca" 3
 check "new.e2e.test comes from the second Pebble on every machine" test "$(cert_rows "$S/certs-4.json" new.e2e.test "$new_ca")" = 3
 check "ok.e2e.test keeps its certificate" test "$(cert_rows "$S/certs-4.json" ok.e2e.test "r.get(\"served\") and r[\"served\"][\"issuer\"] == \"$old_issuer\"")" = 3
 
+echo "== 6i-b. Webhooks"
+# Every machine's Caddy serves the webhook hostname and passes deliveries to its own machine, which checks them against
+# the hook's secret and keeps them in the cluster store for a client to collect.
+NODE2_VM=${NODE_VMS##* }
+check "the webhook hostname is set" tlslog sh_ $EDGE_VM 'unpack hook host hooks.e2e.test'
+check "every machine's Caddyfile serves it" caddyfiles_have 'https://hooks.e2e.test'
+hook_secret=$(sh_ $EDGE_VM 'unpack hook add shop 2>/dev/null' | sed -n 's/^Secret: *//p')
+check "a hook gets a secret" test -n "$hook_secret"
+payload='{"ref":"refs/heads/main","after":"0123456789abcdef0123456789abcdef01234567"}'
+sig=$(printf %s "$payload" | openssl dgst -sha256 -hmac "$hook_secret" | sed 's/^.*= //')
+# post VM HEADER...: sends the payload to the hook through VM's Caddy, and prints the HTTP status.
+post() {
+  local vm=$1
+  shift
+  local hdrs="" h
+  for h in "$@"; do hdrs="$hdrs -H '$h'"; done
+  sh_ "$vm" "curl -sk -m 10 -o /dev/null -w '%{http_code}' --resolve hooks.e2e.test:443:127.0.0.1 $hdrs \
+    --data-binary '$payload' https://hooks.e2e.test/shop"
+}
+# Caddy needs the certificate first: wait for a signed delivery to go through.
+for i in $(seq 60); do
+  [ "$(post $EDGE_VM "X-Hub-Signature-256: sha256=$sig" 'X-GitHub-Event: push')" = 202 ] && break
+  sleep 3
+done
+check "a signed GitHub delivery through edge is kept" test "$(sh_ $EDGE_VM 'unpack hook ls shop' | grep -c ' push ')" = 1
+check "and through node-1" test "$(post $NODE1_VM "X-Hub-Signature-256: sha256=$sig" 'X-GitHub-Event: push')" = 202
+check "a GitLab delivery with the token" test "$(post $NODE2_VM "X-Gitlab-Token: $hook_secret" 'X-Gitlab-Event: Push Hook')" = 202
+check "an unsigned delivery is refused" test "$(post $EDGE_VM 'X-GitHub-Event: push')" = 401
+check "so is a wrong signature" test "$(post $EDGE_VM "X-Hub-Signature-256: sha256=${sig%?}0" 'X-GitHub-Event: push')" = 401
+check "and a wrong token" test "$(post $EDGE_VM 'X-Gitlab-Token: nope')" = 401
+check "a hook without a secret doesn't exist" test "$(sh_ $EDGE_VM "curl -sk -m 10 -o /dev/null -w '%{http_code}' \
+  --resolve hooks.e2e.test:443:127.0.0.1 --data-binary x https://hooks.e2e.test/other")" = 404
+# Only edge has the CLI set up; the three came in through different machines.
+sh_ $EDGE_VM 'unpack hook ls shop' >"$S/hook-ls.txt" 2>&1
+check "the three kept through different machines are listed, with their sources" sh -c "test \$(grep -c 'shop' '$S/hook-ls.txt') = 3 &&
+  grep -q 'gitlab *Push Hook' '$S/hook-ls.txt'"
+ids=$(awk 'NR > 1 && $2 == "shop" {print $1}' "$S/hook-ls.txt" | tr '\n' ' ')
+check "deleting them empties the list" sh_ $EDGE_VM "unpack hook rm $ids && unpack hook ls | grep -q 'No deliveries waiting'"
+check "without the hostname, the Caddyfiles drop the site" sh -c "VMS='$VMS'
+  limactl shell --workdir / $EDGE_VM unpack hook host --unset >/dev/null && sleep 5 &&
+  for vm in \$VMS; do ! limactl shell --workdir / \$vm sudo grep -q 'https://hooks.e2e.test' /var/lib/unpack/caddy/Caddyfile || exit 1; done"
+tlslog sh_ $EDGE_VM 'unpack secret rm hook/shop'
+
 echo "== 6j. DNS challenge, wildcards and uploaded certificates"
 # Caddy is built from the unpack-apps recipe with the RFC 2136 provider. BIND on unpack-node1 serves the zone
 # dns.e2e.test and takes updates signed with a TSIG key, kept as a cluster secret. A third Pebble checks DNS-01

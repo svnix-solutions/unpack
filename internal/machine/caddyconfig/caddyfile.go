@@ -60,6 +60,15 @@ https://{{$hostname}} {
 	}
 	log
 }{{end}}
+{{- with .Hooks}}
+
+# Webhooks, kept by this machine until a client collects them.
+https://{{.Hostname}} {
+{{- with .TLS}}
+	{{.}}{{end}}
+	reverse_proxy {{.Upstream}}
+	log
+}{{end}}
 `
 	bootstrapMarker       = "# Unpack bootstrap for Caddy container "
 	legacyBootstrapMarker = "# NOTE: User-defined configs for services were skipped because Caddy is not running"
@@ -82,6 +91,13 @@ type CaddyfileGenerator struct {
 	now func() time.Time
 	// issuerOverridden is set while the caddy service's own config sets issuer options, which win.
 	issuerOverridden bool
+	// hookHostname serves the webhooks, passed to hookUpstream, this machine's receiver. Empty for none.
+	hookHostname, hookUpstream string
+}
+
+// SetHookSite sets the hostname the webhooks are served on, and the receiver they're passed to.
+func (g *CaddyfileGenerator) SetHookSite(hostname, upstream string) {
+	g.hookHostname, g.hookUpstream = hostname, upstream
 }
 
 // SetTLSSettings sets the cluster's TLS settings for the next Generate.
@@ -319,18 +335,33 @@ func (g *CaddyfileGenerator) generateBaseFromPorts(containers []api.ServiceConta
 		}
 	}
 
+	type hookSite struct{ Hostname, Upstream, TLS string }
+	var hooks *hookSite
+	if h := g.hookHostname; h != "" && g.hookUpstream != "" {
+		// A service's site wins: two sites for one hostname would stop Caddy loading the file.
+		if _, ok := httpsHostUpstreams[h]; ok {
+			g.log.Warn("A service serves the webhook hostname, so the webhooks aren't served.", "hostname", h)
+		} else if _, ok := httpHostUpstreams[h]; ok {
+			g.log.Warn("A service serves the webhook hostname, so the webhooks aren't served.", "hostname", h)
+		} else {
+			hooks = &hookSite{Hostname: h, Upstream: g.hookUpstream, TLS: g.siteTLS(h)}
+		}
+	}
+
 	data := struct {
 		VerifyPath         string
 		VerifyResponse     string
 		HTTPHostUpstreams  map[string][]string
 		HTTPSHostUpstreams map[string][]string
 		HTTPSHostTLS       map[string]string
+		Hooks              *hookSite
 	}{
 		VerifyPath:         VerifyPath,
 		VerifyResponse:     g.machineID,
 		HTTPHostUpstreams:  httpHostUpstreams,
 		HTTPSHostUpstreams: httpsHostUpstreams,
 		HTTPSHostTLS:       httpsHostTLS,
+		Hooks:              hooks,
 	}
 
 	var buf bytes.Buffer

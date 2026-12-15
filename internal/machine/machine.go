@@ -41,6 +41,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/corroservice"
 	"github.com/svnix-solutions/unpack/internal/machine/dns"
 	machinedocker "github.com/svnix-solutions/unpack/internal/machine/docker"
+	"github.com/svnix-solutions/unpack/internal/machine/hooks"
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
@@ -219,6 +220,8 @@ type Machine struct {
 	sealing *sealing.Sealing
 	// secrets stores the cluster secrets.
 	secrets *secrets.Server
+	// hooks keeps the webhooks the machines receive.
+	hooks *hooks.Server
 	// caddyCerts stores the certificates uploaded for Caddy.
 	caddyCerts *caddyconfig.CertStore
 	// sealedStores are the keyspaces whose credentials are sealed, for migrating values stored before sealing.
@@ -449,6 +452,16 @@ func NewMachine(config *Config) (*Machine, error) {
 	})
 	m.snapshots = snapshotServer
 
+	hookStore, err := corroStore.Keyspace(hooks.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for webhooks: %w", err)
+	}
+	// Deliveries can hold commit messages and authors' addresses.
+	sealedHookStore := sealing.NewKeyspace(hookStore, m.sealing, hooks.Namespace,
+		func(key string) bool { return strings.HasPrefix(key, hooks.DeliveryPrefix) })
+	m.sealedStores = append(m.sealedStores, sealedHookStore)
+	m.hooks = hooks.NewServer(sealedHookStore, m.secrets.Value)
+
 	alertStore, err := corroStore.Keyspace(alert.Namespace)
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for alerts: %w", err)
@@ -476,6 +489,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
 	pb.RegisterAlertsServer(machineAPIServer, m.alerts)
 	pb.RegisterSecretsServer(machineAPIServer, m.secrets)
+	pb.RegisterHooksServer(machineAPIServer, m.hooks)
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
@@ -686,6 +700,8 @@ func (m *Machine) Run(ctx context.Context) error {
 				return fmt.Errorf("create caddyconfig controller: %w", err)
 			}
 			caddyconfigCtrl.SetTLSSources(m.caddyCerts, m.secrets.Value)
+			hookReceiver := hooks.NewReceiver(m.hooks, m.IP())
+			caddyconfigCtrl.SetHookReceiver(hookReceiver.Addr())
 
 			dnsResolver := dns.NewClusterResolver(m.store)
 			dnsServer, err := dns.NewServer(
@@ -742,6 +758,7 @@ func (m *Machine) Run(ctx context.Context) error {
 				dnsResolver,
 				unreg,
 				metricsServer,
+				hookReceiver,
 			)
 			m.mu.Unlock()
 			if err != nil {

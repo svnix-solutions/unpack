@@ -267,3 +267,35 @@ func TestControllerWriteTLSFiles(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(dir, "dns"))
 	assert.NoDirExists(t, filepath.Join(dir, "certs"))
 }
+
+func TestCaddyfileGeneratorHookSite(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	containers := []store.ContainerRecord{
+		newContainerRecordWithPorts("web", "10.210.0.3", []string{"shop.example.com:8080/https"}, "test-machine-id"),
+	}
+	g := NewCaddyfileGenerator("test-machine-id", "test-machine", nil, nil)
+
+	config, err := g.Generate(ctx, caddyContainerFromTestContainers(containers), containers, false)
+	require.NoError(t, err)
+	assert.NotContains(t, config, "Webhooks", "no site without a hostname")
+
+	g.SetHookSite("hooks.example.com", "10.210.0.1:51080")
+	config, err = g.Generate(ctx, caddyContainerFromTestContainers(containers), containers, false)
+	require.NoError(t, err)
+	assert.Contains(t, config, "https://hooks.example.com {\n\treverse_proxy 10.210.0.1:51080\n\tlog\n}")
+
+	// It gets a certificate like any other site: here an uploaded one.
+	g.SetUploadedCerts([]UploadedCert{uploaded("hooks", now.Add(24*time.Hour), "hooks.example.com")})
+	config, err = g.Generate(ctx, caddyContainerFromTestContainers(containers), containers, false)
+	require.NoError(t, err)
+	assert.Contains(t, config, "https://hooks.example.com {\n\ttls /etc/caddy/certs/hooks.crt /etc/caddy/certs/hooks.key\n"+
+		"\treverse_proxy 10.210.0.1:51080")
+
+	// A service that uses the hostname keeps it: two sites for one hostname would stop Caddy loading the file.
+	g.SetHookSite("shop.example.com", "10.210.0.1:51080")
+	config, err = g.Generate(ctx, caddyContainerFromTestContainers(containers), containers, false)
+	require.NoError(t, err)
+	assert.NotContains(t, config, "51080")
+	assert.Contains(t, config, "https://shop.example.com {")
+}

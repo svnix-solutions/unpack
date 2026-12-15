@@ -15,6 +15,7 @@ import (
 	"github.com/svnix-solutions/unpack/cmd/unpack/caddy"
 	cmdcontext "github.com/svnix-solutions/unpack/cmd/unpack/context"
 	"github.com/svnix-solutions/unpack/cmd/unpack/dns"
+	"github.com/svnix-solutions/unpack/cmd/unpack/hook"
 	"github.com/svnix-solutions/unpack/cmd/unpack/image"
 	cmdmachine "github.com/svnix-solutions/unpack/cmd/unpack/machine"
 	"github.com/svnix-solutions/unpack/cmd/unpack/repo"
@@ -161,6 +162,7 @@ func main() {
 		snapshot.NewRootCommand(),
 		alert.NewRootCommand(),
 		secret.NewRootCommand(),
+		hook.NewRootCommand(),
 		repo.NewRootCommand(),
 		NewVersionCommand(),
 		volume.NewRootCommand(),
