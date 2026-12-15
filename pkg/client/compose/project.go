@@ -63,6 +63,7 @@ func loadProjectWith(
 		composecli.WithExtension(MachinesExtensionKey, MachinesSource{}),
 		composecli.WithExtension(PortsExtensionKey, PortsSource{}),
 		composecli.WithExtension(PreDeployHookExtensionKey, PreDeployHook{}),
+		composecli.WithExtension(ScopeExtensionKey, ProjectScope{}),
 	)
 	options, err := composecli.NewProjectOptions(paths, opts...)
 	if err != nil {

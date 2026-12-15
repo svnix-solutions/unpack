@@ -27,8 +27,8 @@ func TestClusterResolver_UpdateServiceIPs(t *testing.T) {
 
 	firstMapPtr := reflect.ValueOf(r.serviceIPs).Pointer()
 	assert.NotZero(t, firstMapPtr, "first call should populate the map")
-	assert.NotEmpty(t, r.Resolve("web"))
-	assert.NotEmpty(t, r.Resolve("api"))
+	assert.NotEmpty(t, r.Resolve("web", netip.Addr{}))
+	assert.NotEmpty(t, r.Resolve("api", netip.Addr{}))
 
 	// Second call with the same input must not swap the map.
 	r.updateServiceIPs(containers)
@@ -47,7 +47,7 @@ func TestClusterResolver_UpdateServiceIPs(t *testing.T) {
 	r.updateServiceIPs(changed)
 	assert.NotEqual(t, firstMapPtr, reflect.ValueOf(r.serviceIPs).Pointer(),
 		"adding a new service should rewrite the map")
-	assert.NotEmpty(t, r.Resolve("db"))
+	assert.NotEmpty(t, r.Resolve("db", netip.Addr{}))
 }
 
 func newRecord(serviceID, serviceName, ip, machineID string) store.ContainerRecord {
@@ -90,11 +90,11 @@ func TestClusterResolver_UpdateMachineIPs(t *testing.T) {
 	r := NewClusterResolver(nil)
 	r.updateMachineIPs(machines)
 
-	assert.NotEmpty(t, r.Resolve("mach-1.m"))
-	assert.NotEmpty(t, r.Resolve("mach-3.m"))
-	assert.NotEmpty(t, r.Resolve("x0y0z0.m"))
+	assert.NotEmpty(t, r.Resolve("mach-1.m", netip.Addr{}))
+	assert.NotEmpty(t, r.Resolve("mach-3.m", netip.Addr{}))
+	assert.NotEmpty(t, r.Resolve("x0y0z0.m", netip.Addr{}))
 
-	assert.Equal(t, 3, len(r.Resolve("m")))
+	assert.Equal(t, 3, len(r.Resolve("m", netip.Addr{})))
 }
 
 func newMachineRecord(machineID, machineName, prefix string) *pb.MachineInfo {
@@ -105,4 +105,39 @@ func newMachineRecord(machineID, machineName, prefix string) *pb.MachineInfo {
 			Subnet: pb.NewIPPrefix(netip.MustParsePrefix(prefix)),
 		},
 	}
+}
+
+func TestClusterResolver_ProjectScope(t *testing.T) {
+	t.Parallel()
+
+	scoped := func(r store.ContainerRecord, project, name string) store.ContainerRecord {
+		r.Container.ServiceSpec.Labels = map[string]string{api.LabelProject: project, api.LabelProjectService: name}
+		return r
+	}
+	containers := []store.ContainerRecord{
+		newRecord("svc-db", "db", "10.210.0.2", "mach-1"),
+		scoped(newRecord("svc-st-db", "shop-staging-db", "10.210.0.3", "mach-1"), "shop-staging", "db"),
+		scoped(newRecord("svc-st-web", "shop-staging-web", "10.210.0.4", "mach-1"), "shop-staging", "web"),
+		scoped(newRecord("svc-pr-db", "shop-production-db", "10.210.1.3", "mach-2"), "shop-production", "db"),
+		scoped(newRecord("svc-pr-web", "shop-production-web", "10.210.1.4", "mach-2"), "shop-production", "web"),
+	}
+	r := NewClusterResolver(nil)
+	r.updateServiceIPs(containers)
+
+	ip := netip.MustParseAddr
+	stagingWeb, productionWeb, other := ip("10.210.0.4"), ip("10.210.1.4"), ip("10.210.2.9")
+	assert.Equal(t, []netip.Addr{ip("10.210.0.3")}, r.Resolve("db", stagingWeb), "staging's db for staging")
+	assert.Equal(t, []netip.Addr{ip("10.210.1.3")}, r.Resolve("db", productionWeb), "production's db for production")
+	assert.Equal(t, []netip.Addr{ip("10.210.0.2")}, r.Resolve("db", other), "the cluster's db for anyone else")
+	assert.Equal(t, []netip.Addr{ip("10.210.0.2")}, r.Resolve("db", netip.Addr{}))
+	assert.Equal(t, []netip.Addr{ip("10.210.1.3")}, r.Resolve("shop-production-db", stagingWeb),
+		"another project's service by its full name")
+	assert.Empty(t, r.Resolve("cache", stagingWeb), "a name neither the project nor the cluster has")
+
+	// Moving a service into a project is a change, even with the same IPs.
+	before := reflect.ValueOf(r.projectServiceIPs).Pointer()
+	containers[0] = scoped(containers[0], "shop-staging", "cache")
+	r.updateServiceIPs(containers)
+	assert.NotEqual(t, before, reflect.ValueOf(r.projectServiceIPs).Pointer())
+	assert.Equal(t, []netip.Addr{ip("10.210.0.2")}, r.Resolve("cache", stagingWeb))
 }

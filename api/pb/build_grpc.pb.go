@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Build_BuildImage_FullMethodName = "/api.Build/BuildImage"
+	Build_FetchFiles_FullMethodName = "/api.Build/FetchFiles"
 )
 
 // BuildClient is the client API for Build service.
@@ -34,6 +35,10 @@ type BuildClient interface {
 	// already building, and with DeadlineExceeded when the build takes longer than its timeout. Cancelling the call
 	// stops the build. Credentials in the request are only held in memory for the build.
 	BuildImage(ctx context.Context, in *BuildImageRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BuildImageEvent], error)
+	// FetchFiles reads files from a git repository at a ref, as BuildImage clones it, without checking out a working
+	// tree. It fails with NotFound naming the first path the commit doesn't have, and with ResourceExhausted when the
+	// files are over the limits. It doesn't wait for a build on the machine.
+	FetchFiles(ctx context.Context, in *FetchFilesRequest, opts ...grpc.CallOption) (*FetchFilesResponse, error)
 }
 
 type buildClient struct {
@@ -63,6 +68,16 @@ func (c *buildClient) BuildImage(ctx context.Context, in *BuildImageRequest, opt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Build_BuildImageClient = grpc.ServerStreamingClient[BuildImageEvent]
 
+func (c *buildClient) FetchFiles(ctx context.Context, in *FetchFilesRequest, opts ...grpc.CallOption) (*FetchFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FetchFilesResponse)
+	err := c.cc.Invoke(ctx, Build_FetchFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BuildServer is the server API for Build service.
 // All implementations must embed UnimplementedBuildServer
 // for forward compatibility.
@@ -75,6 +90,10 @@ type BuildServer interface {
 	// already building, and with DeadlineExceeded when the build takes longer than its timeout. Cancelling the call
 	// stops the build. Credentials in the request are only held in memory for the build.
 	BuildImage(*BuildImageRequest, grpc.ServerStreamingServer[BuildImageEvent]) error
+	// FetchFiles reads files from a git repository at a ref, as BuildImage clones it, without checking out a working
+	// tree. It fails with NotFound naming the first path the commit doesn't have, and with ResourceExhausted when the
+	// files are over the limits. It doesn't wait for a build on the machine.
+	FetchFiles(context.Context, *FetchFilesRequest) (*FetchFilesResponse, error)
 	mustEmbedUnimplementedBuildServer()
 }
 
@@ -87,6 +106,9 @@ type UnimplementedBuildServer struct{}
 
 func (UnimplementedBuildServer) BuildImage(*BuildImageRequest, grpc.ServerStreamingServer[BuildImageEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method BuildImage not implemented")
+}
+func (UnimplementedBuildServer) FetchFiles(context.Context, *FetchFilesRequest) (*FetchFilesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FetchFiles not implemented")
 }
 func (UnimplementedBuildServer) mustEmbedUnimplementedBuildServer() {}
 func (UnimplementedBuildServer) testEmbeddedByValue()               {}
@@ -120,13 +142,36 @@ func _Build_BuildImage_Handler(srv interface{}, stream grpc.ServerStream) error 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Build_BuildImageServer = grpc.ServerStreamingServer[BuildImageEvent]
 
+func _Build_FetchFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FetchFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BuildServer).FetchFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Build_FetchFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BuildServer).FetchFiles(ctx, req.(*FetchFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Build_ServiceDesc is the grpc.ServiceDesc for Build service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Build_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "api.Build",
 	HandlerType: (*BuildServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "FetchFiles",
+			Handler:    _Build_FetchFiles_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "BuildImage",

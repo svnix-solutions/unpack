@@ -33,9 +33,9 @@ const (
 
 // Resolver is an interface for resolving service names to IP addresses.
 type Resolver interface {
-	// Resolve returns a list of IP addresses of the service containers.
-	// An empty list is returned if no service is found.
-	Resolve(serviceName string) []netip.Addr
+	// Resolve returns a list of IP addresses of the service containers. from is the address of the client asking,
+	// which decides the names of a scoped project. An empty list is returned if no service is found.
+	Resolve(serviceName string, from netip.Addr) []netip.Addr
 }
 
 // Server is an embedded internal DNS server for service discovery and forwarding external queries
@@ -210,7 +210,7 @@ func (s *Server) handleRequest(w dns.ResponseWriter, req *dns.Msg) {
 
 	switch q.Qtype {
 	case dns.TypeA:
-		records := s.handleAQuery(q.Name)
+		records := s.handleAQuery(q.Name, clientAddr(w))
 		if len(records) > 0 {
 			log.Debug("Found A records for internal DNS query.", "count", len(records))
 			resp.Answer = append(resp.Answer, records...)
@@ -292,9 +292,9 @@ func (s *Server) forwardRequest(req *dns.Msg, proto string) (*dns.Msg, error) {
 
 // handleAQuery processes an A query for the internal domain and returns A records for the requested name.
 // The internal domain suffix is already stripped from the name. An empty list is returned if no records are found.
-func (s *Server) handleAQuery(name string) []dns.RR {
+func (s *Server) handleAQuery(name string, from netip.Addr) []dns.RR {
 	unname, mode := extractModeFromDomain(trimInternalDomain(name))
-	ips := s.resolver.Resolve(unname)
+	ips := s.resolver.Resolve(unname, from)
 	if len(ips) == 0 {
 		s.log.Debug("Failed to resolve internal name.", "name", name)
 		return nil
@@ -378,4 +378,17 @@ func extractModeFromDomain(name string) (string, string) {
 		}
 	}
 	return name, ""
+}
+
+// clientAddr returns the address a query came from, or the zero address if it can't be told.
+func clientAddr(w dns.ResponseWriter) netip.Addr {
+	switch a := w.RemoteAddr().(type) {
+	case *net.UDPAddr:
+		addr, _ := netip.AddrFromSlice(a.IP)
+		return addr.Unmap()
+	case *net.TCPAddr:
+		addr, _ := netip.AddrFromSlice(a.IP)
+		return addr.Unmap()
+	}
+	return netip.Addr{}
 }

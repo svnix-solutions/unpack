@@ -123,7 +123,7 @@ func (s *Server) run(ctx context.Context, opts *buildOptions, targets []Target, 
 	if err := out.phase(pb.BuildPhase_CLONING, ""); err != nil {
 		return nil, err
 	}
-	cloned, err := clone(ctx, opts, filepath.Join(dir, "repo"), dir, out)
+	cloned, _, err := clone(ctx, &opts.gitSource, filepath.Join(dir, "repo"), dir, false, out.logf)
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "clone %s: %v", opts.repoURL, err)
 	}

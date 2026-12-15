@@ -37,11 +37,13 @@ type checkout struct {
 
 // clone checks out the requested ref of the repository into dir. Branches and tags are fetched shallow; a commit
 // needs the full history, since servers don't have to serve a commit by its SHA. scratch is a directory outside dir
-// for files the clone needs, like known_hosts.
-func clone(ctx context.Context, opts *buildOptions, dir, scratch string, out *eventSender) (*checkout, error) {
+// for files the clone needs, like known_hosts. A bare clone has no working tree: read files from its commit.
+func clone(ctx context.Context, opts *gitSource, dir, scratch string, bare bool, logf func(string, ...any) error) (
+	*checkout, *git.Repository, error,
+) {
 	auth, hostKey, err := authMethod(opts, scratch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	co := &checkout{dir: dir}
@@ -57,7 +59,7 @@ func clone(ctx context.Context, opts *buildOptions, dir, scratch string, out *ev
 	} else {
 		name, err := resolveRef(ctx, opts.repoURL, auth, opts.ref)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		cloneOpts.ReferenceName = name
 		cloneOpts.SingleBranch = true
@@ -65,32 +67,48 @@ func clone(ctx context.Context, opts *buildOptions, dir, scratch string, out *ev
 		co.ref = name.Short()
 	}
 
-	if err = out.logf("Cloning %s (%s)", opts.repoURL, co.ref); err != nil {
-		return nil, err
+	if err = logf("Cloning %s (%s)", opts.repoURL, co.ref); err != nil {
+		return nil, nil, err
 	}
-	repo, err := git.PlainCloneContext(ctx, dir, false, cloneOpts)
+	repo, err := git.PlainCloneContext(ctx, dir, bare, cloneOpts)
 	if err != nil {
-		return nil, describeCloneError(err)
+		return nil, nil, describeCloneError(err)
 	}
+	co.hostKey = hostKey()
 
 	if isCommit(opts.ref) {
+		hash := plumbing.NewHash(opts.ref)
+		if bare {
+			if _, err = repo.CommitObject(hash); err != nil {
+				return nil, nil, fmt.Errorf("commit %s: %w", opts.ref, describeObjectError(err))
+			}
+			co.commit = hash.String()
+			return co, repo, nil
+		}
 		wt, err := repo.Worktree()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if err = wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(opts.ref), Force: true}); err != nil {
-			return nil, fmt.Errorf("check out commit %s: %w", opts.ref, err)
+		if err = wt.Checkout(&git.CheckoutOptions{Hash: hash, Force: true}); err != nil {
+			return nil, nil, fmt.Errorf("check out commit %s: %w", opts.ref, err)
 		}
 	}
 
 	head, err := repo.Head()
 	if err != nil {
-		return nil, fmt.Errorf("read HEAD: %w", err)
+		return nil, nil, fmt.Errorf("read HEAD: %w", err)
 	}
 	co.commit = head.Hash().String()
-	co.hostKey = hostKey()
 
-	return co, nil
+	return co, repo, nil
+}
+
+// describeObjectError names a commit the repository doesn't have plainly.
+func describeObjectError(err error) error {
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return errors.New("not in the repository")
+	}
+	return err
 }
 
 // resolveRef finds the reference to clone for ref: the default branch when empty, else a branch or tag of that name.
@@ -126,7 +144,7 @@ func resolveRef(ctx context.Context, url string, auth transport.AuthMethod, ref 
 }
 
 // authMethod returns the transport auth for the request, and a function returning the ssh host key seen, if any.
-func authMethod(opts *buildOptions, scratch string) (transport.AuthMethod, func() string, error) {
+func authMethod(opts *gitSource, scratch string) (transport.AuthMethod, func() string, error) {
 	noKey := func() string { return "" }
 
 	if opts.endpoint.Protocol != "ssh" {

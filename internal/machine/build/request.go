@@ -13,12 +13,17 @@ import (
 	"github.com/svnix-solutions/unpack/api/pb"
 )
 
-// buildOptions is a validated BuildImageRequest.
-type buildOptions struct {
+// gitSource is a validated repository and ref, as builds and fetches take them.
+type gitSource struct {
 	repoURL  string
 	endpoint *transport.Endpoint
 	auth     *pb.GitAuth
 	ref      string
+}
+
+// buildOptions is a validated BuildImageRequest.
+type buildOptions struct {
+	gitSource
 	// contextPath and dockerfile are clean, slash-separated and relative: contextPath to the repository root,
 	// dockerfile to the context.
 	contextPath    string
@@ -41,47 +46,17 @@ var (
 )
 
 func parseRequest(req *pb.BuildImageRequest, allowLocalRepos bool) (*buildOptions, error) {
+	src, err := parseSource(req.RepoUrl, req.Auth, req.Ref, allowLocalRepos)
+	if err != nil {
+		return nil, err
+	}
 	opts := &buildOptions{
-		repoURL:        strings.TrimSpace(req.RepoUrl),
-		auth:           req.Auth,
-		ref:            strings.TrimSpace(req.Ref),
+		gitSource:      src,
 		buildArgs:      req.BuildArgs,
 		target:         req.Target,
 		extraTag:       req.ExtraTag,
 		pushMachineIDs: req.PushMachineIds,
 		timeout:        DefaultTimeout,
-	}
-
-	if opts.repoURL == "" {
-		return nil, errors.New("repository URL is required")
-	}
-	ep, err := transport.NewEndpoint(opts.repoURL)
-	if err != nil {
-		return nil, fmt.Errorf("repository URL: %w", err)
-	}
-	switch ep.Protocol {
-	case "https", "ssh":
-	case "file":
-		if !allowLocalRepos {
-			return nil, errors.New("repository URL: only https:// and ssh:// repositories are supported")
-		}
-	default:
-		return nil, errors.New("repository URL: only https:// and ssh:// repositories are supported")
-	}
-	if ep.Protocol == "https" && (ep.User != "" || ep.Password != "") {
-		return nil, errors.New("repository URL: put credentials in auth, not in the URL")
-	}
-	opts.endpoint = ep
-
-	if err = checkAuth(req.Auth, ep.Protocol); err != nil {
-		return nil, err
-	}
-
-	if strings.HasPrefix(opts.ref, "-") {
-		return nil, errRefIsOption
-	}
-	if strings.ContainsAny(opts.ref, " \t\n~^:?*[\\") {
-		return nil, fmt.Errorf("ref %q is not a valid branch, tag or commit", opts.ref)
 	}
 
 	if opts.contextPath, err = cleanRelPath(req.ContextPath, "context path"); err != nil {
@@ -136,6 +111,43 @@ func parseRequest(req *pb.BuildImageRequest, allowLocalRepos bool) (*buildOption
 	}
 
 	return opts, nil
+}
+
+// parseSource checks a repository URL, its credentials and a ref. allowLocalRepos lets tests use file:// URLs.
+func parseSource(repoURL string, auth *pb.GitAuth, ref string, allowLocalRepos bool) (gitSource, error) {
+	src := gitSource{repoURL: strings.TrimSpace(repoURL), auth: auth, ref: strings.TrimSpace(ref)}
+	if src.repoURL == "" {
+		return src, errors.New("repository URL is required")
+	}
+	ep, err := transport.NewEndpoint(src.repoURL)
+	if err != nil {
+		return src, fmt.Errorf("repository URL: %w", err)
+	}
+	switch ep.Protocol {
+	case "https", "ssh":
+	case "file":
+		if !allowLocalRepos {
+			return src, errors.New("repository URL: only https:// and ssh:// repositories are supported")
+		}
+	default:
+		return src, errors.New("repository URL: only https:// and ssh:// repositories are supported")
+	}
+	if ep.Protocol == "https" && (ep.User != "" || ep.Password != "") {
+		return src, errors.New("repository URL: put credentials in auth, not in the URL")
+	}
+	src.endpoint = ep
+
+	if err = checkAuth(auth, ep.Protocol); err != nil {
+		return src, err
+	}
+
+	if strings.HasPrefix(src.ref, "-") {
+		return src, errRefIsOption
+	}
+	if strings.ContainsAny(src.ref, " \t\n~^:?*[\\") {
+		return src, fmt.Errorf("ref %q is not a valid branch, tag or commit", src.ref)
+	}
+	return src, nil
 }
 
 func checkAuth(auth *pb.GitAuth, protocol string) error {

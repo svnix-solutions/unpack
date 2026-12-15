@@ -649,6 +649,203 @@ func (x *BuildResult) GetHostKey() string {
 	return ""
 }
 
+type FetchFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository, its credentials and the ref, as in BuildImageRequest.
+	RepoUrl string   `protobuf:"bytes,1,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
+	Auth    *GitAuth `protobuf:"bytes,2,opt,name=auth,proto3" json:"auth,omitempty"`
+	Ref     string   `protobuf:"bytes,3,opt,name=ref,proto3" json:"ref,omitempty"`
+	// Files to read, relative to the repository root, at most 32. A symlink is followed while it stays in the
+	// repository.
+	Paths []string `protobuf:"bytes,4,rep,name=paths,proto3" json:"paths,omitempty"`
+	// Zero means the default, 2 minutes. At most 10 minutes.
+	Timeout       *durationpb.Duration `protobuf:"bytes,5,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchFilesRequest) Reset() {
+	*x = FetchFilesRequest{}
+	mi := &file_api_pb_build_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchFilesRequest) ProtoMessage() {}
+
+func (x *FetchFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_build_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchFilesRequest.ProtoReflect.Descriptor instead.
+func (*FetchFilesRequest) Descriptor() ([]byte, []int) {
+	return file_api_pb_build_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *FetchFilesRequest) GetRepoUrl() string {
+	if x != nil {
+		return x.RepoUrl
+	}
+	return ""
+}
+
+func (x *FetchFilesRequest) GetAuth() *GitAuth {
+	if x != nil {
+		return x.Auth
+	}
+	return nil
+}
+
+func (x *FetchFilesRequest) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *FetchFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *FetchFilesRequest) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
+	}
+	return nil
+}
+
+type FetchFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Full SHA of the commit the files were read at.
+	Commit string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	// The files, in the order asked for.
+	Files []*FetchedFile `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	// For ssh repositories: the server's host key in known_hosts format, to pin for later calls.
+	HostKey       string `protobuf:"bytes,3,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchFilesResponse) Reset() {
+	*x = FetchFilesResponse{}
+	mi := &file_api_pb_build_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchFilesResponse) ProtoMessage() {}
+
+func (x *FetchFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_build_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchFilesResponse.ProtoReflect.Descriptor instead.
+func (*FetchFilesResponse) Descriptor() ([]byte, []int) {
+	return file_api_pb_build_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *FetchFilesResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *FetchFilesResponse) GetFiles() []*FetchedFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *FetchFilesResponse) GetHostKey() string {
+	if x != nil {
+		return x.HostKey
+	}
+	return ""
+}
+
+type FetchedFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The path as asked for, cleaned.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// At most 1 MiB, and 3 MiB for all the files of a response.
+	Content       []byte `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchedFile) Reset() {
+	*x = FetchedFile{}
+	mi := &file_api_pb_build_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchedFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchedFile) ProtoMessage() {}
+
+func (x *FetchedFile) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_build_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchedFile.ProtoReflect.Descriptor instead.
+func (*FetchedFile) Descriptor() ([]byte, []int) {
+	return file_api_pb_build_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *FetchedFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FetchedFile) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
 var File_api_pb_build_proto protoreflect.FileDescriptor
 
 const file_api_pb_build_proto_rawDesc = "" +
@@ -707,10 +904,25 @@ const file_api_pb_build_proto_rawDesc = "" +
 	"\bimage_id\x18\x02 \x01(\tR\aimageId\x12\x12\n" +
 	"\x04tags\x18\x03 \x03(\tR\x04tags\x12,\n" +
 	"\x12pushed_machine_ids\x18\x04 \x03(\tR\x10pushedMachineIds\x12\x19\n" +
-	"\bhost_key\x18\x05 \x01(\tR\ahostKey2E\n" +
+	"\bhost_key\x18\x05 \x01(\tR\ahostKey\"\xad\x01\n" +
+	"\x11FetchFilesRequest\x12\x19\n" +
+	"\brepo_url\x18\x01 \x01(\tR\arepoUrl\x12 \n" +
+	"\x04auth\x18\x02 \x01(\v2\f.api.GitAuthR\x04auth\x12\x10\n" +
+	"\x03ref\x18\x03 \x01(\tR\x03ref\x12\x14\n" +
+	"\x05paths\x18\x04 \x03(\tR\x05paths\x123\n" +
+	"\atimeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"o\n" +
+	"\x12FetchFilesResponse\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12&\n" +
+	"\x05files\x18\x02 \x03(\v2\x10.api.FetchedFileR\x05files\x12\x19\n" +
+	"\bhost_key\x18\x03 \x01(\tR\ahostKey\";\n" +
+	"\vFetchedFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent2\x84\x01\n" +
 	"\x05Build\x12<\n" +
 	"\n" +
-	"BuildImage\x12\x16.api.BuildImageRequest\x1a\x14.api.BuildImageEvent0\x01B&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
+	"BuildImage\x12\x16.api.BuildImageRequest\x1a\x14.api.BuildImageEvent0\x01\x12=\n" +
+	"\n" +
+	"FetchFiles\x12\x16.api.FetchFilesRequest\x1a\x17.api.FetchFilesResponseB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
 
 var (
 	file_api_pb_build_proto_rawDescOnce sync.Once
@@ -725,7 +937,7 @@ func file_api_pb_build_proto_rawDescGZIP() []byte {
 }
 
 var file_api_pb_build_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_pb_build_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_api_pb_build_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_api_pb_build_proto_goTypes = []any{
 	(BuildPhase_Phase)(0),       // 0: api.BuildPhase.Phase
 	(*BuildImageRequest)(nil),   // 1: api.BuildImageRequest
@@ -735,25 +947,33 @@ var file_api_pb_build_proto_goTypes = []any{
 	(*BuildImageEvent)(nil),     // 5: api.BuildImageEvent
 	(*BuildPhase)(nil),          // 6: api.BuildPhase
 	(*BuildResult)(nil),         // 7: api.BuildResult
-	nil,                         // 8: api.BuildImageRequest.BuildArgsEntry
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*FetchFilesRequest)(nil),   // 8: api.FetchFilesRequest
+	(*FetchFilesResponse)(nil),  // 9: api.FetchFilesResponse
+	(*FetchedFile)(nil),         // 10: api.FetchedFile
+	nil,                         // 11: api.BuildImageRequest.BuildArgsEntry
+	(*durationpb.Duration)(nil), // 12: google.protobuf.Duration
 }
 var file_api_pb_build_proto_depIdxs = []int32{
-	2, // 0: api.BuildImageRequest.auth:type_name -> api.GitAuth
-	8, // 1: api.BuildImageRequest.build_args:type_name -> api.BuildImageRequest.BuildArgsEntry
-	9, // 2: api.BuildImageRequest.timeout:type_name -> google.protobuf.Duration
-	3, // 3: api.GitAuth.ssh:type_name -> api.GitSSHAuth
-	4, // 4: api.GitAuth.token:type_name -> api.GitTokenAuth
-	6, // 5: api.BuildImageEvent.phase:type_name -> api.BuildPhase
-	7, // 6: api.BuildImageEvent.result:type_name -> api.BuildResult
-	0, // 7: api.BuildPhase.phase:type_name -> api.BuildPhase.Phase
-	1, // 8: api.Build.BuildImage:input_type -> api.BuildImageRequest
-	5, // 9: api.Build.BuildImage:output_type -> api.BuildImageEvent
-	9, // [9:10] is the sub-list for method output_type
-	8, // [8:9] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	2,  // 0: api.BuildImageRequest.auth:type_name -> api.GitAuth
+	11, // 1: api.BuildImageRequest.build_args:type_name -> api.BuildImageRequest.BuildArgsEntry
+	12, // 2: api.BuildImageRequest.timeout:type_name -> google.protobuf.Duration
+	3,  // 3: api.GitAuth.ssh:type_name -> api.GitSSHAuth
+	4,  // 4: api.GitAuth.token:type_name -> api.GitTokenAuth
+	6,  // 5: api.BuildImageEvent.phase:type_name -> api.BuildPhase
+	7,  // 6: api.BuildImageEvent.result:type_name -> api.BuildResult
+	0,  // 7: api.BuildPhase.phase:type_name -> api.BuildPhase.Phase
+	2,  // 8: api.FetchFilesRequest.auth:type_name -> api.GitAuth
+	12, // 9: api.FetchFilesRequest.timeout:type_name -> google.protobuf.Duration
+	10, // 10: api.FetchFilesResponse.files:type_name -> api.FetchedFile
+	1,  // 11: api.Build.BuildImage:input_type -> api.BuildImageRequest
+	8,  // 12: api.Build.FetchFiles:input_type -> api.FetchFilesRequest
+	5,  // 13: api.Build.BuildImage:output_type -> api.BuildImageEvent
+	9,  // 14: api.Build.FetchFiles:output_type -> api.FetchFilesResponse
+	13, // [13:15] is the sub-list for method output_type
+	11, // [11:13] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_build_proto_init() }
@@ -777,7 +997,7 @@ func file_api_pb_build_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_build_proto_rawDesc), len(file_api_pb_build_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
