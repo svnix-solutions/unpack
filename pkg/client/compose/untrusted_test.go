@@ -2,8 +2,10 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,4 +161,131 @@ services: {web: {command: [sleep, "1"]}}`,
 			}
 		})
 	}
+}
+
+func TestLoadUntrustedProjectOverrides(t *testing.T) {
+	ctx := context.Background()
+	base := []byte(`
+name: shop
+services:
+  web:
+    image: nginx
+    environment: {MODE: dev, KEEP: "1"}
+`)
+
+	t.Run("merged in order", func(t *testing.T) {
+		project, _, err := LoadUntrustedProject(ctx, base, UntrustedOptions{Overrides: [][]byte{
+			[]byte("services:\n  web:\n    environment: {MODE: staging}\n"),
+			[]byte("name: shop-prod\nservices:\n  web:\n    environment: {MODE: '${MODE}'}\n  worker:\n    image: app\n"),
+		}, Env: map[string]string{"MODE": "prod"}})
+		require.NoError(t, err)
+		assert.Equal(t, "shop-prod", project.Name, "a later file's name wins")
+		web := project.Services["web"]
+		assert.Equal(t, "prod", *web.Environment["MODE"])
+		assert.Equal(t, "1", *web.Environment["KEEP"])
+		assert.Contains(t, project.Services, "worker")
+	})
+
+	t.Run("held to the same limits", func(t *testing.T) {
+		_, _, err := LoadUntrustedProject(ctx, base, UntrustedOptions{Overrides: [][]byte{
+			[]byte("services:\n  web:\n    image: nginx\n"),
+			[]byte("services:\n  web:\n    env_file: /etc/passwd\n"),
+		}})
+		assert.ErrorContains(t, err, "override file 2: service 'web': 'env_file' is not allowed here")
+	})
+
+	t.Run("an option's name still wins", func(t *testing.T) {
+		project, _, err := LoadUntrustedProject(ctx, base, UntrustedOptions{Name: "other",
+			Overrides: [][]byte{[]byte("name: shop-prod\n")}})
+		require.NoError(t, err)
+		assert.Equal(t, "other", project.Name)
+	})
+}
+
+func TestLoadUntrustedProjectBuilds(t *testing.T) {
+	ctx := context.Background()
+	file := []byte(`
+name: shop
+services:
+  web:
+    image: acme/web:latest
+    build:
+      context: ./web
+      dockerfile: docker/Dockerfile.prod
+      args:
+        VERSION: ${VERSION}
+        UNSET:
+  api:
+    build: ../api
+  db:
+    image: postgres:17
+`)
+	override := []byte("services:\n  web:\n    build:\n      target: prod\n")
+
+	t.Run("each build is replaced with the image the caller gives", func(t *testing.T) {
+		got := map[string]UntrustedBuild{}
+		project, warnings, err := LoadUntrustedProject(ctx, file, UntrustedOptions{
+			Overrides: [][]byte{override},
+			Env:       map[string]string{"VERSION": "1.2"},
+			Build: func(service string, b UntrustedBuild) (string, error) {
+				got[service] = b
+				return "built/" + service + ":abc", nil
+			},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, warnings)
+		assert.Equal(t, map[string]UntrustedBuild{
+			"web": {Context: "web", Dockerfile: "docker/Dockerfile.prod", Args: map[string]string{"VERSION": "1.2"},
+				Target: "prod", Image: "acme/web:latest"},
+			"api": {Context: "../api", Dockerfile: "Dockerfile"},
+		}, got)
+		assert.Equal(t, "built/web:abc", project.Services["web"].Image)
+		assert.Nil(t, project.Services["web"].Build)
+		assert.Equal(t, "built/api:abc", project.Services["api"].Image)
+		assert.Equal(t, "postgres:17", project.Services["db"].Image)
+	})
+
+	t.Run("the caller can refuse a build", func(t *testing.T) {
+		_, _, err := LoadUntrustedProject(ctx, file, UntrustedOptions{
+			Build: func(service string, b UntrustedBuild) (string, error) {
+				if strings.HasPrefix(b.Context, "../") {
+					return "", errors.New("the build context leaves the repository")
+				}
+				return "x", nil
+			},
+		})
+		assert.ErrorContains(t, err, "service 'api': the build context leaves the repository")
+	})
+
+	t.Run("ignored and refused parts", func(t *testing.T) {
+		image := func(string, UntrustedBuild) (string, error) { return "x", nil }
+		_, warnings, err := LoadUntrustedProject(ctx, []byte(`
+name: shop
+services:
+  web:
+    build: {context: ., tags: [a:1], no_cache: true}
+`), UntrustedOptions{Build: image})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"service 'web': build 'no_cache', 'tags' ignored: images are built with only " +
+			"'context', 'dockerfile', 'args' and 'target'"}, warnings)
+
+		for name, build := range map[string]string{
+			"dockerfile_inline":   "{context: ., dockerfile_inline: 'FROM scratch'}",
+			"additional_contexts": "{context: ., additional_contexts: {x: ../x}}",
+			"ssh":                 "{context: ., ssh: [default]}",
+			"secrets":             "{context: ., secrets: [s]}",
+			"a remote context":    "https://github.com/acme/web.git#main",
+			"an absolute file":    "{context: ., dockerfile: /etc/Dockerfile}",
+		} {
+			_, _, err := LoadUntrustedProject(ctx, []byte("name: shop\nservices:\n  web:\n    build: "+build+
+				"\nsecrets: {s: {external: true}}\n"), UntrustedOptions{Build: image})
+			assert.Error(t, err, name)
+			t.Log(name, err)
+		}
+	})
+
+	t.Run("still refused without Build", func(t *testing.T) {
+		_, _, err := LoadUntrustedProject(ctx, file, UntrustedOptions{})
+		assert.ErrorContains(t, err, "'build' is not allowed here")
+	})
 }
