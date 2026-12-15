@@ -709,7 +709,13 @@ not_served="r.get(\"served\") is None or r[\"served\"][\"sha256\"] != \"$long_fp
 wait_rows "$S/certs-9.json" up.e2e.test "$not_served" 3
 check "and no machine's Caddy serves it" test "$(cert_rows "$S/certs-9.json" up.e2e.test "$not_served")" = 3
 
-sh_ $EDGE_VM 'unpack rm wild; unpack caddy tls dns clear; unpack secret rm e2e/tsig' >>"$S/tls.log" 2>&1
+# Caddy removed before the wildcard site and the DNS setting: each machine keeps a Caddyfile naming RFC 2136, which
+# the default image lacks. That Caddy fails to start with it, and the machines then give it a fresh one (#42).
+sh_ $EDGE_VM 'unpack rm caddy; unpack rm wild; unpack caddy tls dns clear; unpack secret rm e2e/tsig' >>"$S/tls.log" 2>&1
+check "each machine kept its Caddyfile with RFC 2136" caddyfiles_have 'dns rfc2136'
+check "the default image deploys anyway" tlslog sh_ $EDGE_VM 'echo y | unpack caddy deploy --image ""'
+check "and its Caddyfiles have no RFC 2136" sh -c "$(declare -f sh_)
+  for vm in $VMS; do limactl shell --workdir / \$vm sudo grep -q 'dns rfc2136' /var/lib/unpack/caddy/Caddyfile && exit 1; done; exit 0"
 sh_ "$NODE1_VM" 'sudo docker rm -f e2e-bind e2e-pebble-14002' >/dev/null 2>&1
 check "the DNS setting is cleared, and the credential files removed" gone_everywhere /var/lib/unpack/caddy/dns
 
