@@ -89,15 +89,25 @@ func (s *Store) CreateOrUpdateContainer(ctx context.Context, ctr api.ServiceCont
 	return nil
 }
 
-// normaliseContainerForStore removes potentially sensitive data and normalises the container fields that Docker may
-// return in non-deterministic order so that byte-level comparison of the serialised container does not flag spurious
-// changes.
+// normaliseContainerForStore removes potentially sensitive data, environment variables and configs' contents, and
+// normalises the container fields that Docker may return in non-deterministic order so that byte-level comparison of
+// the serialised container does not flag spurious changes.
 func normaliseContainerForStore(ctr *api.ServiceContainer) {
 	// Remove the environment variables to avoid leaking secrets.
 	ctr.Config.Env = nil
 	ctr.ServiceSpec.Container.Env = nil
 	if ctr.ServiceSpec.PreDeploy != nil {
 		ctr.ServiceSpec.PreDeploy.Env = nil
+	}
+	// Remove configs' contents too: they may hold credentials. Only their names are kept. Nothing reads the contents
+	// from the store: deploys compare configs, and the machine copies them into containers, from the spec in its own
+	// machine database. The slice is copied, as the caller's spec shares it.
+	if len(ctr.ServiceSpec.Configs) > 0 {
+		configs := make([]api.ConfigSpec, len(ctr.ServiceSpec.Configs))
+		for i, c := range ctr.ServiceSpec.Configs {
+			configs[i] = api.ConfigSpec{Name: c.Name}
+		}
+		ctr.ServiceSpec.Configs = configs
 	}
 
 	// Docker returns Mounts in a non-deterministic order so sort them.

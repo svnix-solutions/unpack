@@ -42,7 +42,8 @@ backups of it don't reveal them.
   cluster. Root on a machine, or anyone with access to the API socket, can read the key and every secret.
 - A container gets only the secrets its service declares. Environment variables are visible with `docker inspect`
   on its machine; files are written into the container's filesystem on that machine's disk.
-- `configs:` contents are stored as they are.
+- `configs:` contents, like environment variables, aren't in the cluster store: only on the machines that run the
+  service, in their database and containers, unsealed.
 
 ## Image registry
 

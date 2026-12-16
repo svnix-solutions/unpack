@@ -90,5 +90,9 @@ After an upgrade, they're sealed once every machine runs a version with the clus
 older machines still need to read them. The up machine with the lowest ID rewrites them. `unpack alert channel ls`
 no longer shows channel secrets; changing a channel without giving its secret keeps the stored one.
 
-Configs (`configs:` in a Compose file) are not secrets and are stored as they are. Use a secret for anything
-sensitive.
+Configs (`configs:` in a Compose file) aren't secrets, but their contents stay off the cluster store, like services'
+environment variables: the cluster store records a config's name, not its contents. The contents are kept only in
+the database of each machine that runs the service, `/var/lib/unpack/machine.db`, and in its containers. A container
+record written by an earlier version loses its contents when its machine next syncs its containers, which it does when
+`unpackd` starts. Use a secret for anything sensitive all the same: a secret is sealed, and is given only to the
+services that declare it.
