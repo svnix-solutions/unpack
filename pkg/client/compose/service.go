@@ -200,6 +200,10 @@ func ServiceSpecFromCompose(project *types.Project, serviceName string) (api.Ser
 		spec.PreDeploy = hook
 	}
 
+	if err = jobFromCompose(service, &spec); err != nil {
+		return spec, err
+	}
+
 	return spec, nil
 }
 

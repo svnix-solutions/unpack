@@ -34,6 +34,7 @@ type Client struct {
 	build     pb.BuildClient
 	metrics   pb.MetricsClient
 	snapshots pb.SnapshotsClient
+	jobs      pb.JobsClient
 	alerts    pb.AlertsClient
 	secrets   pb.SecretsClient
 	hooks     pb.HooksClient
@@ -69,6 +70,7 @@ func New(ctx context.Context, connector Connector) (*Client, error) {
 	c.build = pb.NewBuildClient(c.conn)
 	c.metrics = pb.NewMetricsClient(c.conn)
 	c.snapshots = pb.NewSnapshotsClient(c.conn)
+	c.jobs = pb.NewJobsClient(c.conn)
 	c.alerts = pb.NewAlertsClient(c.conn)
 	c.secrets = pb.NewSecretsClient(c.conn)
 	c.hooks = pb.NewHooksClient(c.conn)

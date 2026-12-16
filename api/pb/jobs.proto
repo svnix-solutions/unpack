@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Jobs run a container on a cron schedule, to completion. A job is stored in the cluster store, pinned to the machine
+// a deploy picked for it, and that machine runs it: it starts a container when the job is due, waits for it to exit
+// or time out, and removes it. Each machine keeps its jobs' runs, with their output, in its local database.
+//
+// PutJob, ListJobs and RemoveJob work on any machine. ListRuns, RunJob and StopRun go to the job's machine.
+service Jobs {
+  // PutJob creates or updates a job. A job with the name of an existing job replaces it, keeping its ID.
+  rpc PutJob(Job) returns (Job);
+  rpc ListJobs(google.protobuf.Empty) returns (ListJobsResponse);
+  // RemoveJob deletes a job. Its machine stops a run that's going, and keeps the job's past runs until they age out.
+  rpc RemoveJob(RemoveJobRequest) returns (google.protobuf.Empty);
+  // ListRuns returns this machine's job runs, newest first.
+  rpc ListRuns(ListJobRunsRequest) returns (ListJobRunsResponse);
+  // RunJob starts a run now, outside the schedule, unless one is going. It returns the run once its container started.
+  rpc RunJob(RunJobRequest) returns (JobRun);
+  // StopRun stops a job's run that's going. The run is recorded as stopped.
+  rpc StopRun(StopJobRunRequest) returns (google.protobuf.Empty);
+}
+
+message Job {
+  // ID is made by the cluster when the job is first stored. It's in the service ID format, and labels its runs'
+  // containers.
+  string id = 1;
+  string name = 2;
+  // The machine that runs it.
+  string machine_id = 3;
+  // The job's api.ServiceSpec as JSON, with its Job (schedule) set.
+  bytes spec = 4;
+  // When it was last stored. Times up to it are never due: changing a job doesn't make it catch up.
+  google.protobuf.Timestamp updated = 5;
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message RemoveJobRequest {
+  string name = 1;
+}
+
+enum JobRunStatus {
+  JOB_RUN_UNSPECIFIED = 0;
+  JOB_RUN_RUNNING = 1;
+  JOB_RUN_SUCCEEDED = 2;
+  // The container exited with a non-zero code, or couldn't be created or started.
+  JOB_RUN_FAILED = 3;
+  // Due while the previous run was still going.
+  JOB_RUN_SKIPPED = 4;
+  // Stopped after the job's timeout.
+  JOB_RUN_TIMED_OUT = 5;
+  // unpackd stopped during the run.
+  JOB_RUN_INTERRUPTED = 6;
+  // Stopped by StopRun, or because the job was removed.
+  JOB_RUN_STOPPED = 7;
+}
+
+message JobRun {
+  int64 id = 1;
+  string job_id = 2;
+  string job_name = 3;
+  // When it was due. A catch-up run is due earlier than it started; a run started with RunJob is due when it started.
+  google.protobuf.Timestamp due = 4;
+  google.protobuf.Timestamp started = 5;
+  google.protobuf.Timestamp finished = 6;
+  JobRunStatus status = 7;
+  // The container's exit code once it exited, else -1.
+  int32 exit_code = 8;
+  // Why it failed, was skipped or was stopped.
+  string error = 9;
+  // Ran after the machine was down or unpackd was stopped when it was due. Missed runs make one catch-up run.
+  bool catch_up = 10;
+  // Started with RunJob rather than by the schedule.
+  bool manual = 11;
+  // The image the run used.
+  string image = 12;
+  // The run's output (stdout and stderr), when asked for. At most 64 KiB, the end kept.
+  string log = 13;
+}
+
+message ListJobRunsRequest {
+  // Only this job's runs. Optional.
+  string job_name = 1;
+  // Only this run. Optional.
+  int64 run_id = 2;
+  // At most this many, 50 when not set, 500 at most.
+  uint32 limit = 3;
+  // Include each run's output.
+  bool logs = 4;
+}
+
+message ListJobRunsResponse {
+  repeated JobRun runs = 1;
+}
+
+message RunJobRequest {
+  string job_name = 1;
+}
+
+message StopJobRunRequest {
+  string job_name = 1;
+}

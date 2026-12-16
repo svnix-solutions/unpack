@@ -540,8 +540,10 @@ type AlertSettings struct {
 	// A certificate Caddy serves, from the CA or uploaded, that expires soon: renewal keeps failing, or an uploaded
 	// one needs replacing.
 	CertificateExpiry *CertificateExpiryRule `protobuf:"bytes,12,opt,name=certificate_expiry,json=certificateExpiry,proto3" json:"certificate_expiry,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// A scheduled job's run that fails or times out, or a job skipped twice in a row.
+	JobFailed     *AlertRule `protobuf:"bytes,13,opt,name=job_failed,json=jobFailed,proto3" json:"job_failed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AlertSettings) Reset() {
@@ -654,6 +656,13 @@ func (x *AlertSettings) GetBuildFailed() *AlertRule {
 func (x *AlertSettings) GetCertificateExpiry() *CertificateExpiryRule {
 	if x != nil {
 		return x.CertificateExpiry
+	}
+	return nil
+}
+
+func (x *AlertSettings) GetJobFailed() *AlertRule {
+	if x != nil {
+		return x.JobFailed
 	}
 	return nil
 }
@@ -814,8 +823,10 @@ type ServiceAlertOverride struct {
 	RestartLoop     *RestartLoopRule       `protobuf:"bytes,2,opt,name=restart_loop,json=restartLoop,proto3" json:"restart_loop,omitempty"`
 	ContainerDown   *AlertRule             `protobuf:"bytes,3,opt,name=container_down,json=containerDown,proto3" json:"container_down,omitempty"`
 	ServiceDegraded *AlertRule             `protobuf:"bytes,4,opt,name=service_degraded,json=serviceDegraded,proto3" json:"service_degraded,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// For a scheduled job: whether its failed runs alert. Only enabled matters.
+	JobFailed     *AlertRule `protobuf:"bytes,5,opt,name=job_failed,json=jobFailed,proto3" json:"job_failed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServiceAlertOverride) Reset() {
@@ -872,6 +883,13 @@ func (x *ServiceAlertOverride) GetContainerDown() *AlertRule {
 func (x *ServiceAlertOverride) GetServiceDegraded() *AlertRule {
 	if x != nil {
 		return x.ServiceDegraded
+	}
+	return nil
+}
+
+func (x *ServiceAlertOverride) GetJobFailed() *AlertRule {
+	if x != nil {
+		return x.JobFailed
 	}
 	return nil
 }
@@ -1703,8 +1721,8 @@ type Alert struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The rule and its subject, such as "disk:<machine ID>:/". Events add a unique suffix.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// machine_down, cpu, memory, disk, restart_loop, container_down, service_degraded, snapshot_failed, deploy_failed or
-	// build_failed.
+	// machine_down, cpu, memory, disk, restart_loop, container_down, service_degraded, snapshot_failed, deploy_failed,
+	// build_failed, certificate_expiry or job_failed.
 	Rule     string        `protobuf:"bytes,2,opt,name=rule,proto3" json:"rule,omitempty"`
 	Severity AlertSeverity `protobuf:"varint,3,opt,name=severity,proto3,enum=api.AlertSeverity" json:"severity,omitempty"`
 	State    Alert_State   `protobuf:"varint,4,opt,name=state,proto3,enum=api.Alert_State" json:"state,omitempty"`
@@ -2040,7 +2058,7 @@ const file_api_pb_alerts_proto_rawDesc = "" +
 	"\x0fRestartLoopRule\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\brestarts\x18\x02 \x01(\x05R\brestarts\x12%\n" +
-	"\x0ewindow_seconds\x18\x03 \x01(\x03R\rwindowSeconds\"\xf8\x04\n" +
+	"\x0ewindow_seconds\x18\x03 \x01(\x03R\rwindowSeconds\"\xa7\x05\n" +
 	"\rAlertSettings\x12!\n" +
 	"\fcluster_name\x18\x01 \x01(\tR\vclusterName\x121\n" +
 	"\fmachine_down\x18\x02 \x01(\v2\x0e.api.AlertRuleR\vmachineDown\x12%\n" +
@@ -2054,7 +2072,9 @@ const file_api_pb_alerts_proto_rawDesc = "" +
 	"\rdeploy_failed\x18\n" +
 	" \x01(\v2\x0e.api.AlertRuleR\fdeployFailed\x121\n" +
 	"\fbuild_failed\x18\v \x01(\v2\x0e.api.AlertRuleR\vbuildFailed\x12I\n" +
-	"\x12certificate_expiry\x18\f \x01(\v2\x1a.api.CertificateExpiryRuleR\x11certificateExpiry\"y\n" +
+	"\x12certificate_expiry\x18\f \x01(\v2\x1a.api.CertificateExpiryRuleR\x11certificateExpiry\x12-\n" +
+	"\n" +
+	"job_failed\x18\r \x01(\v2\x0e.api.AlertRuleR\tjobFailed\"y\n" +
 	"\x15CertificateExpiryRule\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12!\n" +
 	"\fwarning_days\x18\x02 \x01(\x05R\vwarningDays\x12#\n" +
@@ -2066,12 +2086,14 @@ const file_api_pb_alerts_proto_rawDesc = "" +
 	"\fmachine_name\x18\x03 \x01(\tR\vmachineName\x12%\n" +
 	"\x03cpu\x18\x04 \x01(\v2\x13.api.AlertThresholdR\x03cpu\x12+\n" +
 	"\x06memory\x18\x05 \x01(\v2\x13.api.AlertThresholdR\x06memory\x12&\n" +
-	"\x04disk\x18\x06 \x01(\v2\x12.api.DiskAlertRuleR\x04disk\"\xdb\x01\n" +
+	"\x04disk\x18\x06 \x01(\v2\x12.api.DiskAlertRuleR\x04disk\"\x8a\x02\n" +
 	"\x14ServiceAlertOverride\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x127\n" +
 	"\frestart_loop\x18\x02 \x01(\v2\x14.api.RestartLoopRuleR\vrestartLoop\x125\n" +
 	"\x0econtainer_down\x18\x03 \x01(\v2\x0e.api.AlertRuleR\rcontainerDown\x129\n" +
-	"\x10service_degraded\x18\x04 \x01(\v2\x0e.api.AlertRuleR\x0fserviceDegraded\"~\n" +
+	"\x10service_degraded\x18\x04 \x01(\v2\x0e.api.AlertRuleR\x0fserviceDegraded\x12-\n" +
+	"\n" +
+	"job_failed\x18\x05 \x01(\v2\x0e.api.AlertRuleR\tjobFailed\"~\n" +
 	"\x0eAlertOverrides\x125\n" +
 	"\bmachines\x18\x01 \x03(\v2\x19.api.MachineAlertOverrideR\bmachines\x125\n" +
 	"\bservices\x18\x02 \x03(\v2\x19.api.ServiceAlertOverrideR\bservices\":\n" +
@@ -2252,62 +2274,64 @@ var file_api_pb_alerts_proto_depIdxs = []int32{
 	5,  // 8: api.AlertSettings.deploy_failed:type_name -> api.AlertRule
 	5,  // 9: api.AlertSettings.build_failed:type_name -> api.AlertRule
 	10, // 10: api.AlertSettings.certificate_expiry:type_name -> api.CertificateExpiryRule
-	6,  // 11: api.MachineAlertOverride.cpu:type_name -> api.AlertThreshold
-	6,  // 12: api.MachineAlertOverride.memory:type_name -> api.AlertThreshold
-	7,  // 13: api.MachineAlertOverride.disk:type_name -> api.DiskAlertRule
-	8,  // 14: api.ServiceAlertOverride.restart_loop:type_name -> api.RestartLoopRule
-	5,  // 15: api.ServiceAlertOverride.container_down:type_name -> api.AlertRule
-	5,  // 16: api.ServiceAlertOverride.service_degraded:type_name -> api.AlertRule
-	11, // 17: api.AlertOverrides.machines:type_name -> api.MachineAlertOverride
-	12, // 18: api.AlertOverrides.services:type_name -> api.ServiceAlertOverride
-	1,  // 19: api.EmailChannel.security:type_name -> api.EmailChannel.Security
-	0,  // 20: api.AlertChannel.min_severity:type_name -> api.AlertSeverity
-	14, // 21: api.AlertChannel.webhook:type_name -> api.WebhookChannel
-	15, // 22: api.AlertChannel.slack:type_name -> api.SlackChannel
-	19, // 23: api.AlertChannel.email:type_name -> api.EmailChannel
-	16, // 24: api.AlertChannel.discord:type_name -> api.DiscordChannel
-	17, // 25: api.AlertChannel.teams:type_name -> api.TeamsChannel
-	18, // 26: api.AlertChannel.telegram:type_name -> api.TelegramChannel
-	21, // 27: api.AlertChannel.secret:type_name -> api.ChannelSecret
-	20, // 28: api.ListAlertChannelsResponse.channels:type_name -> api.AlertChannel
-	2,  // 29: api.AlertNotification.kind:type_name -> api.AlertNotification.Kind
-	3,  // 30: api.AlertNotification.status:type_name -> api.AlertNotification.Status
-	29, // 31: api.AlertNotification.at:type_name -> google.protobuf.Timestamp
-	29, // 32: api.AlertNotification.created:type_name -> google.protobuf.Timestamp
-	29, // 33: api.AlertNotification.next_attempt:type_name -> google.protobuf.Timestamp
-	0,  // 34: api.Alert.severity:type_name -> api.AlertSeverity
-	4,  // 35: api.Alert.state:type_name -> api.Alert.State
-	29, // 36: api.Alert.started:type_name -> google.protobuf.Timestamp
-	29, // 37: api.Alert.resolved:type_name -> google.protobuf.Timestamp
-	24, // 38: api.Alert.notifications:type_name -> api.AlertNotification
-	25, // 39: api.ListAlertsResponse.alerts:type_name -> api.Alert
-	30, // 40: api.Alerts.GetSettings:input_type -> google.protobuf.Empty
-	9,  // 41: api.Alerts.SetSettings:input_type -> api.AlertSettings
-	30, // 42: api.Alerts.ListOverrides:input_type -> google.protobuf.Empty
-	11, // 43: api.Alerts.SetMachineOverride:input_type -> api.MachineAlertOverride
-	12, // 44: api.Alerts.SetServiceOverride:input_type -> api.ServiceAlertOverride
-	30, // 45: api.Alerts.ListChannels:input_type -> google.protobuf.Empty
-	20, // 46: api.Alerts.PutChannel:input_type -> api.AlertChannel
-	23, // 47: api.Alerts.RemoveChannel:input_type -> api.RemoveAlertChannelRequest
-	20, // 48: api.Alerts.TestChannel:input_type -> api.AlertChannel
-	26, // 49: api.Alerts.ListAlerts:input_type -> api.ListAlertsRequest
-	28, // 50: api.Alerts.RaiseAlert:input_type -> api.RaiseAlertRequest
-	9,  // 51: api.Alerts.GetSettings:output_type -> api.AlertSettings
-	9,  // 52: api.Alerts.SetSettings:output_type -> api.AlertSettings
-	13, // 53: api.Alerts.ListOverrides:output_type -> api.AlertOverrides
-	11, // 54: api.Alerts.SetMachineOverride:output_type -> api.MachineAlertOverride
-	12, // 55: api.Alerts.SetServiceOverride:output_type -> api.ServiceAlertOverride
-	22, // 56: api.Alerts.ListChannels:output_type -> api.ListAlertChannelsResponse
-	20, // 57: api.Alerts.PutChannel:output_type -> api.AlertChannel
-	30, // 58: api.Alerts.RemoveChannel:output_type -> google.protobuf.Empty
-	30, // 59: api.Alerts.TestChannel:output_type -> google.protobuf.Empty
-	27, // 60: api.Alerts.ListAlerts:output_type -> api.ListAlertsResponse
-	25, // 61: api.Alerts.RaiseAlert:output_type -> api.Alert
-	51, // [51:62] is the sub-list for method output_type
-	40, // [40:51] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	5,  // 11: api.AlertSettings.job_failed:type_name -> api.AlertRule
+	6,  // 12: api.MachineAlertOverride.cpu:type_name -> api.AlertThreshold
+	6,  // 13: api.MachineAlertOverride.memory:type_name -> api.AlertThreshold
+	7,  // 14: api.MachineAlertOverride.disk:type_name -> api.DiskAlertRule
+	8,  // 15: api.ServiceAlertOverride.restart_loop:type_name -> api.RestartLoopRule
+	5,  // 16: api.ServiceAlertOverride.container_down:type_name -> api.AlertRule
+	5,  // 17: api.ServiceAlertOverride.service_degraded:type_name -> api.AlertRule
+	5,  // 18: api.ServiceAlertOverride.job_failed:type_name -> api.AlertRule
+	11, // 19: api.AlertOverrides.machines:type_name -> api.MachineAlertOverride
+	12, // 20: api.AlertOverrides.services:type_name -> api.ServiceAlertOverride
+	1,  // 21: api.EmailChannel.security:type_name -> api.EmailChannel.Security
+	0,  // 22: api.AlertChannel.min_severity:type_name -> api.AlertSeverity
+	14, // 23: api.AlertChannel.webhook:type_name -> api.WebhookChannel
+	15, // 24: api.AlertChannel.slack:type_name -> api.SlackChannel
+	19, // 25: api.AlertChannel.email:type_name -> api.EmailChannel
+	16, // 26: api.AlertChannel.discord:type_name -> api.DiscordChannel
+	17, // 27: api.AlertChannel.teams:type_name -> api.TeamsChannel
+	18, // 28: api.AlertChannel.telegram:type_name -> api.TelegramChannel
+	21, // 29: api.AlertChannel.secret:type_name -> api.ChannelSecret
+	20, // 30: api.ListAlertChannelsResponse.channels:type_name -> api.AlertChannel
+	2,  // 31: api.AlertNotification.kind:type_name -> api.AlertNotification.Kind
+	3,  // 32: api.AlertNotification.status:type_name -> api.AlertNotification.Status
+	29, // 33: api.AlertNotification.at:type_name -> google.protobuf.Timestamp
+	29, // 34: api.AlertNotification.created:type_name -> google.protobuf.Timestamp
+	29, // 35: api.AlertNotification.next_attempt:type_name -> google.protobuf.Timestamp
+	0,  // 36: api.Alert.severity:type_name -> api.AlertSeverity
+	4,  // 37: api.Alert.state:type_name -> api.Alert.State
+	29, // 38: api.Alert.started:type_name -> google.protobuf.Timestamp
+	29, // 39: api.Alert.resolved:type_name -> google.protobuf.Timestamp
+	24, // 40: api.Alert.notifications:type_name -> api.AlertNotification
+	25, // 41: api.ListAlertsResponse.alerts:type_name -> api.Alert
+	30, // 42: api.Alerts.GetSettings:input_type -> google.protobuf.Empty
+	9,  // 43: api.Alerts.SetSettings:input_type -> api.AlertSettings
+	30, // 44: api.Alerts.ListOverrides:input_type -> google.protobuf.Empty
+	11, // 45: api.Alerts.SetMachineOverride:input_type -> api.MachineAlertOverride
+	12, // 46: api.Alerts.SetServiceOverride:input_type -> api.ServiceAlertOverride
+	30, // 47: api.Alerts.ListChannels:input_type -> google.protobuf.Empty
+	20, // 48: api.Alerts.PutChannel:input_type -> api.AlertChannel
+	23, // 49: api.Alerts.RemoveChannel:input_type -> api.RemoveAlertChannelRequest
+	20, // 50: api.Alerts.TestChannel:input_type -> api.AlertChannel
+	26, // 51: api.Alerts.ListAlerts:input_type -> api.ListAlertsRequest
+	28, // 52: api.Alerts.RaiseAlert:input_type -> api.RaiseAlertRequest
+	9,  // 53: api.Alerts.GetSettings:output_type -> api.AlertSettings
+	9,  // 54: api.Alerts.SetSettings:output_type -> api.AlertSettings
+	13, // 55: api.Alerts.ListOverrides:output_type -> api.AlertOverrides
+	11, // 56: api.Alerts.SetMachineOverride:output_type -> api.MachineAlertOverride
+	12, // 57: api.Alerts.SetServiceOverride:output_type -> api.ServiceAlertOverride
+	22, // 58: api.Alerts.ListChannels:output_type -> api.ListAlertChannelsResponse
+	20, // 59: api.Alerts.PutChannel:output_type -> api.AlertChannel
+	30, // 60: api.Alerts.RemoveChannel:output_type -> google.protobuf.Empty
+	30, // 61: api.Alerts.TestChannel:output_type -> google.protobuf.Empty
+	27, // 62: api.Alerts.ListAlerts:output_type -> api.ListAlertsResponse
+	25, // 63: api.Alerts.RaiseAlert:output_type -> api.Alert
+	53, // [53:64] is the sub-list for method output_type
+	42, // [42:53] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_alerts_proto_init() }

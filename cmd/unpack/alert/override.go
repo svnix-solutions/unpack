@@ -66,6 +66,9 @@ and service_degraded rules, or turn them off. A rule without an override uses th
 					t.Row(who, "service_degraded", onOff(s.ServiceDegraded.Enabled),
 						"for="+formatDuration(s.ServiceDegraded.ForSeconds))
 				}
+				if s.JobFailed != nil {
+					t.Row(who, "job_failed", onOff(s.JobFailed.Enabled), "")
+				}
 			}
 			lipgloss.Println(t)
 			return nil
@@ -123,10 +126,12 @@ and service_degraded rules, or turn them off. A rule without an override uses th
 
 	service := &cobra.Command{
 		Use:   "service SERVICE RULE [on|off] [KEY=VALUE...|clear]",
-		Short: "Set a service's own restart_loop, container_down or service_degraded rule. 'clear' goes back to the cluster's.",
-		Long: "Set a service's own restart_loop, container_down or service_degraded rule. 'clear' goes back to the " +
-			"cluster's.\n\nExample: a batch service whose containers exit when they're done:\n\n" +
-			"  unpack alert override service batch container_down off",
+		Short: "Set a service's own restart_loop, container_down or service_degraded rule, or a job's job_failed. 'clear' goes back to the cluster's.",
+		Long: "Set a service's own restart_loop, container_down or service_degraded rule, or a scheduled job's " +
+			"job_failed. 'clear' goes back to the cluster's.\n\nExamples: a batch service whose containers exit when " +
+			"they're done, and a job whose failures don't matter:\n\n" +
+			"  unpack alert override service batch container_down off\n" +
+			"  unpack alert override service cache-warm job_failed off",
 		Args: cobra.MinimumNArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := connect(cmd.Context(), cmd)
@@ -159,9 +164,12 @@ and service_degraded rules, or turn them off. A rule without an override uses th
 			case "service_degraded":
 				o.ServiceDegraded = overrideOf(o.ServiceDegraded, settings.ServiceDegraded, clear)
 				err = applyArgsUnless(clear, args[2:], o.ServiceDegraded, ruleKeysOf(o.ServiceDegraded))
+			case "job_failed":
+				o.JobFailed = overrideOf(o.JobFailed, settings.JobFailed, clear)
+				err = applyArgsUnless(clear, args[2:], o.JobFailed, nil)
 			default:
-				return fmt.Errorf("a service can override restart_loop, container_down or service_degraded, not %q",
-					args[1])
+				return fmt.Errorf("a service can override restart_loop, container_down or service_degraded, and a "+
+					"job job_failed, not %q", args[1])
 			}
 			if err != nil {
 				return err

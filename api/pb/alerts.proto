@@ -99,6 +99,8 @@ message AlertSettings {
   // A certificate Caddy serves, from the CA or uploaded, that expires soon: renewal keeps failing, or an uploaded
   // one needs replacing.
   CertificateExpiryRule certificate_expiry = 12;
+  // A scheduled job's run that fails or times out, or a job skipped twice in a row.
+  AlertRule job_failed = 13;
 }
 
 message CertificateExpiryRule {
@@ -127,6 +129,8 @@ message ServiceAlertOverride {
   RestartLoopRule restart_loop = 2;
   AlertRule container_down = 3;
   AlertRule service_degraded = 4;
+  // For a scheduled job: whether its failed runs alert. Only enabled matters.
+  AlertRule job_failed = 5;
 }
 
 message AlertOverrides {
@@ -262,8 +266,8 @@ message Alert {
   }
   // The rule and its subject, such as "disk:<machine ID>:/". Events add a unique suffix.
   string id = 1;
-  // machine_down, cpu, memory, disk, restart_loop, container_down, service_degraded, snapshot_failed, deploy_failed or
-  // build_failed.
+  // machine_down, cpu, memory, disk, restart_loop, container_down, service_degraded, snapshot_failed, deploy_failed,
+  // build_failed, certificate_expiry or job_failed.
   string rule = 2;
   AlertSeverity severity = 3;
   State state = 4;

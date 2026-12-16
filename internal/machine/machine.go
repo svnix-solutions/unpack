@@ -42,6 +42,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/dns"
 	machinedocker "github.com/svnix-solutions/unpack/internal/machine/docker"
 	"github.com/svnix-solutions/unpack/internal/machine/hooks"
+	"github.com/svnix-solutions/unpack/internal/machine/job"
 	"github.com/svnix-solutions/unpack/internal/machine/metrics"
 	"github.com/svnix-solutions/unpack/internal/machine/network"
 	"github.com/svnix-solutions/unpack/internal/machine/osinfo"
@@ -238,6 +239,8 @@ type Machine struct {
 	stats *stats.Service
 	// snapshots serves the Snapshots API and runs this machine's snapshot schedules.
 	snapshots *snapshot.Server
+	// jobs runs this machine's scheduled jobs.
+	jobs *job.Server
 	// alerts serves the Alerts API, checks the alert rules and sends notifications.
 	alerts *alert.Server
 
@@ -452,6 +455,17 @@ func NewMachine(config *Config) (*Machine, error) {
 	})
 	m.snapshots = snapshotServer
 
+	jobStore, err := corroStore.Keyspace(job.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for jobs: %w", err)
+	}
+	jobRuns, err := job.OpenRunsDB(filepath.Join(config.DataDir, job.RunsDBFileName))
+	if err != nil {
+		return nil, fmt.Errorf("init job runs database: %w", err)
+	}
+	m.jobs = job.NewServer(jobStore, jobRuns, job.DockerRuntime{Server: m.dockerServer, Client: config.DockerClient},
+		func() string { return m.state.ID }, func() string { return m.state.Name })
+
 	hookStore, err := corroStore.Keyspace(hooks.Namespace)
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for webhooks: %w", err)
@@ -473,6 +487,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	m.alerts = alert.NewServer(sealedAlertStore, alertCluster{cluster: c, store: corroStore}, m.stats.Latest,
 		func() string { return m.state.ID })
 	snapshotServer.SetAlerts(m.alerts)
+	m.jobs.SetAlerts(m.alerts)
 	m.alerts.SetCertificates(func(ctx context.Context) ([]alert.Certificate, error) {
 		return listCaddyCertificates(ctx, caddyStorageServer, m.caddyCerts)
 	})
@@ -487,6 +502,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
 	pb.RegisterMetricsServer(machineAPIServer, m.stats)
 	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
+	pb.RegisterJobsServer(machineAPIServer, m.jobs)
 	pb.RegisterAlertsServer(machineAPIServer, m.alerts)
 	pb.RegisterSecretsServer(machineAPIServer, m.secrets)
 	pb.RegisterHooksServer(machineAPIServer, m.hooks)
@@ -644,6 +660,10 @@ func (m *Machine) Run(ctx context.Context) error {
 	// Run this machine's snapshot schedules. Until the machine is in a cluster, it has none.
 	errGroup.Go(func() error {
 		return m.snapshots.RunSchedules(ctx)
+	})
+	// Run this machine's scheduled jobs. Until the machine is in a cluster, it has none.
+	errGroup.Go(func() error {
+		return m.jobs.RunSchedules(ctx)
 	})
 	// Check the alert rules and send notifications. Until the machine is in a cluster, it does nothing.
 	errGroup.Go(func() error {

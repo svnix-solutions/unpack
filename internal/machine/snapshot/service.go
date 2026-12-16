@@ -876,7 +876,7 @@ func (s *Server) scheduleToProto(sc Schedule, names map[string]string) *pb.Snaps
 	}
 	p.MachineName = names[sc.MachineID]
 	if c, err := parseCron(sc.Cron, sc.TimeZone); err == nil {
-		for _, t := range c.nextRuns(s.now(), 5) {
+		for _, t := range c.NextRuns(s.now(), 5) {
 			p.NextRuns = append(p.NextRuns, timestamppb.New(t))
 		}
 	}

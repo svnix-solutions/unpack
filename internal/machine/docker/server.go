@@ -274,6 +274,36 @@ func (s *Server) RemoveContainer(ctx context.Context, req *pb.RemoveContainerReq
 	return &emptypb.Empty{}, nil
 }
 
+// PullImageQuiet pulls an image on this machine, with the machine's registry credentials like PullImage, and returns
+// once it's pulled. It's for pulls unpackd makes itself, such as for a scheduled job's run.
+func (s *Server) PullImageQuiet(ctx context.Context, img string) error {
+	var opts image.PullOptions
+	dockerConfig := dockerconfig.LoadDefaultConfigFile(io.Discard)
+	if encodedAuth, err := dockercommand.RetrieveAuthTokenFromImage(dockerConfig, img); err == nil {
+		opts.RegistryAuth = encodedAuth
+	}
+	body, err := s.client.ImagePull(ctx, img, opts)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	decoder := json.NewDecoder(body)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err = decoder.Decode(&msg); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("read image pull progress: %w", err)
+		}
+		if msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+	}
+}
+
 func (s *Server) PullImage(req *pb.PullImageRequest, stream grpc.ServerStreamingServer[pb.JSONMessage]) error {
 	ctx := stream.Context()
 
@@ -746,6 +776,21 @@ func (s *Server) CreateServiceContainer(
 		if spec.PreDeploy.User != "" {
 			config.User = spec.PreDeploy.User
 		}
+	}
+
+	// A scheduled job's run is a one-off container too: it runs the job's command once and isn't restarted. The job's
+	// machine removes it when it exits.
+	if spec.Job != nil && req.ContainerType == pb.CreateServiceContainerRequest_JOB {
+		delete(config.Labels, api.LabelServiceMode)
+		delete(config.Labels, api.LabelServicePorts)
+		config.Labels[api.LabelHook] = api.LabelHookJob
+		config.Healthcheck = &container.HealthConfig{Test: []string{"NONE"}}
+		hostConfig.PortBindings = nil
+		hostConfig.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+		envVars["UNPACK_JOB"] = spec.Name
+		config.Env = envVars.ToSlice()
+	} else if spec.Job != nil {
+		return nil, status.Error(codes.InvalidArgument, "a job's container can only be one of its runs")
 	}
 
 	networkConfig := &network.NetworkingConfig{

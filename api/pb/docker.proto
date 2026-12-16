@@ -272,6 +272,8 @@ message CreateServiceContainerRequest {
     SERVICE = 0;
     // PRE_DEPLOY is a one-shot container for a pre-deploy hook to run before service deployment.
     PRE_DEPLOY = 1;
+    // JOB is one run of a scheduled job: it runs once to completion, and is removed afterwards.
+    JOB = 2;
   }
   ContainerType container_type = 4;
 }

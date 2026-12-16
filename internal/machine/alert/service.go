@@ -358,6 +358,8 @@ func (s *Server) Raise(ctx context.Context, rule string, sev pb.AlertSeverity, s
 		r = st.DeployFailed
 	case RuleBuildFailed:
 		r = st.BuildFailed
+	case RuleJobFailed:
+		r = st.JobFailed
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "rule %q isn't an event", rule)
 	}
@@ -391,6 +393,21 @@ func (s *Server) SnapshotFailed(ctx context.Context, volume, machineName, summar
 		s.machineID()+":"+volume, condition{machineID: s.machineID(), machineName: machineName})
 	if err != nil {
 		s.log.Warn("Can't raise a snapshot alert.", "volume", volume, "err", err)
+	}
+}
+
+// JobFailed reports a job's run that failed or timed out, or a job skipped twice in a row. It's the job runner's hook.
+func (s *Server) JobFailed(ctx context.Context, job, machineName, summary string) {
+	// A job's own override can turn its alerts off.
+	if overrides, err := s.settings.serviceOverrides(ctx); err == nil {
+		if o := overrides[job]; o != nil && o.JobFailed != nil && !o.JobFailed.Enabled {
+			return
+		}
+	}
+	_, err := s.Raise(ctx, RuleJobFailed, pb.AlertSeverity_ALERT_CRITICAL, summary,
+		s.machineID()+":job:"+job, condition{machineID: s.machineID(), machineName: machineName, service: job})
+	if err != nil {
+		s.log.Warn("Can't raise a job alert.", "job", job, "err", err)
 	}
 }
 

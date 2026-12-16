@@ -17,11 +17,13 @@ import (
 type Plan struct {
 	Volumes  []*operation.CreateVolumeOperation
 	Services []*deploy.ServicePlan
+	// Jobs are the scheduled jobs to create or change.
+	Jobs []*JobOperation
 }
 
 // IsEmpty returns true if the plan has no volume or service operations.
 func (p *Plan) IsEmpty() bool {
-	return len(p.Volumes) == 0 && len(p.Services) == 0
+	return len(p.Volumes) == 0 && len(p.Services) == 0 && len(p.Jobs) == 0
 }
 
 // Format renders the entire deployment plan as a styled tree with a summary footer.
@@ -40,6 +42,14 @@ func (p *Plan) Format() string {
 	// Format service plans.
 	for _, svcPlan := range p.Services {
 		out.WriteString(svcPlan.Format())
+		out.WriteString("\n")
+	}
+
+	for _, op := range p.Jobs {
+		out.WriteString(op.Format())
+		out.WriteString("\n")
+	}
+	if len(p.Jobs) > 0 {
 		out.WriteString("\n")
 	}
 
@@ -89,7 +99,20 @@ func (p *Plan) formatSummary() string {
 		}
 	}
 
+	var jobCount int
+	for _, op := range p.Jobs {
+		machines[op.MachineID] = struct{}{}
+		jobCount++
+	}
+
 	var parts []string
+	if jobCount > 0 {
+		word := "jobs"
+		if jobCount == 1 {
+			word = "job"
+		}
+		parts = append(parts, tui.BoldGreen.Render(strconv.Itoa(jobCount))+" "+tui.Green.Render(word))
+	}
 	if createCount > 0 {
 		parts = append(parts,
 			tui.BoldGreen.Render(strconv.Itoa(createCount))+" "+tui.Green.Render("create"))
@@ -130,6 +153,11 @@ func (p *Plan) Execute(ctx context.Context, cli operation.Client) error {
 	}
 	for _, sp := range p.Services {
 		if err := sp.Execute(ctx, cli); err != nil {
+			return err
+		}
+	}
+	for _, op := range p.Jobs {
+		if err := op.Execute(ctx, cli); err != nil {
 			return err
 		}
 	}

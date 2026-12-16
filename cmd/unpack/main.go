@@ -17,6 +17,7 @@ import (
 	"github.com/svnix-solutions/unpack/cmd/unpack/dns"
 	"github.com/svnix-solutions/unpack/cmd/unpack/hook"
 	"github.com/svnix-solutions/unpack/cmd/unpack/image"
+	"github.com/svnix-solutions/unpack/cmd/unpack/job"
 	cmdmachine "github.com/svnix-solutions/unpack/cmd/unpack/machine"
 	"github.com/svnix-solutions/unpack/cmd/unpack/repo"
 	"github.com/svnix-solutions/unpack/cmd/unpack/secret"
@@ -163,6 +164,7 @@ func main() {
 		alert.NewRootCommand(),
 		secret.NewRootCommand(),
 		hook.NewRootCommand(),
+		job.NewRootCommand(),
 		repo.NewRootCommand(),
 		NewVersionCommand(),
 		volume.NewRootCommand(),
