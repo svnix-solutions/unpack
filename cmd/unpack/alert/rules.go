@@ -22,7 +22,7 @@ const settingsHelp = `Each rule takes 'on' or 'off' and settings as key=value:
   container_down    for=5m
   service_degraded  for=5m
   certificate_expiry  warning=14 critical=3   (days)
-  snapshot_failed, deploy_failed, build_failed   (on or off only)`
+  snapshot_failed, deploy_failed, build_failed, job_failed   (on or off only)`
 
 func newRulesCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -120,6 +120,7 @@ func ruleRows(s *pb.AlertSettings) [][3]string {
 		{"snapshot_failed", onOff(s.SnapshotFailed.Enabled), ""},
 		{"deploy_failed", onOff(s.DeployFailed.Enabled), ""},
 		{"build_failed", onOff(s.BuildFailed.Enabled), ""},
+		{"job_failed", onOff(s.JobFailed.GetEnabled()), ""},
 		{"certificate_expiry", onOff(s.CertificateExpiry.GetEnabled()), certText(s.CertificateExpiry)},
 	}
 }
@@ -163,6 +164,11 @@ func applyRule(s *pb.AlertSettings, rule string, args []string) error {
 		return applyArgs(args, s.DeployFailed, nil)
 	case "build_failed":
 		return applyArgs(args, s.BuildFailed, nil)
+	case "job_failed":
+		if s.JobFailed == nil {
+			s.JobFailed = &pb.AlertRule{Enabled: true}
+		}
+		return applyArgs(args, s.JobFailed, nil)
 	case "certificate_expiry":
 		if s.CertificateExpiry == nil {
 			s.CertificateExpiry = &pb.CertificateExpiryRule{}

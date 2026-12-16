@@ -46,6 +46,7 @@ const (
 	RuleDeployFailed    = "deploy_failed"
 	RuleBuildFailed     = "build_failed"
 	RuleCertExpiry      = "certificate_expiry"
+	RuleJobFailed       = "job_failed"
 )
 
 // Store is the cluster store's keyspace for alerts.
@@ -70,6 +71,7 @@ func DefaultSettings() *pb.AlertSettings {
 		DeployFailed:      &pb.AlertRule{Enabled: true},
 		BuildFailed:       &pb.AlertRule{Enabled: true},
 		CertificateExpiry: &pb.CertificateExpiryRule{Enabled: true, WarningDays: 14, CriticalDays: 3},
+		JobFailed:         &pb.AlertRule{Enabled: true},
 	}
 }
 
@@ -108,6 +110,9 @@ func fillDefaults(s *pb.AlertSettings) *pb.AlertSettings {
 	}
 	if s.CertificateExpiry == nil {
 		s.CertificateExpiry = d.CertificateExpiry
+	}
+	if s.JobFailed == nil {
+		s.JobFailed = d.JobFailed
 	}
 	return s
 }
@@ -351,7 +356,7 @@ func emptyMachineOverride(o *pb.MachineAlertOverride) bool {
 }
 
 func emptyServiceOverride(o *pb.ServiceAlertOverride) bool {
-	return o.RestartLoop == nil && o.ContainerDown == nil && o.ServiceDegraded == nil
+	return o.RestartLoop == nil && o.ContainerDown == nil && o.ServiceDegraded == nil && o.JobFailed == nil
 }
 
 // forDuration is a rule's duration.

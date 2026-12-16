@@ -38,6 +38,9 @@ func (r *ServiceSpecResolver) Resolve(spec api.ServiceSpec) (api.ServiceSpec, er
 }
 
 func (r *ServiceSpecResolver) applyDefaults(spec *api.ServiceSpec) error {
+	if spec.Mode == "" && spec.Job != nil {
+		spec.Mode = api.ServiceModeJob
+	}
 	if spec.Mode == "" {
 		spec.Mode = api.ServiceModeReplicated
 	}

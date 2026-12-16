@@ -5,7 +5,7 @@
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh and
 # reads files from it, snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
-# sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
+# runs scheduled jobs from a Compose file, sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
 # gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
 # provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
 # checks the registry lockdown, join keys and shutdown.
@@ -288,7 +288,7 @@ check "a Telegram chat that doesn't exist: Telegram's error, without the token" 
   '$S/alert-nochat.txt' && ! grep -q '$TG_TOKEN' '$S/alert-nochat.txt'"
 check "a channel that can't be reached isn't saved" sh_ $EDGE_VM "! unpack alert channel add-webhook nowhere \
   --url http://$NODE1:9/ >/dev/null 2>&1 && ! unpack alert channel ls | grep -q nowhere"
-check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 11'
+check "rules are on by default" sh_ $EDGE_VM 'test "$(unpack alert rules | grep -c " on ")" = 12'
 
 echo "== 6f. SFTP targets and snapshot schedules"
 # An SFTP server on unpack-node1 (linuxserver/openssh-server, built for amd64 and arm64; the user's home is /config). Schedules run every minute: node-1 takes
@@ -406,6 +406,79 @@ for kind in discord teams; do
 done
 check "telegram: critical alerts only" sh -c "test \"\$(grep '\"kind\": \"telegram\"' '$S/chat.txt' | grep -c 'Warning: ')\" = 0 &&
   grep '\"kind\": \"telegram\"' '$S/chat.txt' | grep -q 'Critical: '"
+echo "== 6g (continued). Scheduled jobs"
+# Three jobs from a Compose file: tick runs every minute on an image no machine has yet; slow outlasts its schedule and
+# then its timeout, on node-1; broken fails, and only runs when asked. Takes 4 to 5 minutes.
+until_ok() { local n=$1; shift; for _ in $(seq "$n"); do "$@" && return 0; sleep 5; done; return 1; }
+jobs_q() { sh_ $EDGE_VM "$1" 2>/dev/null; }
+sh_ $EDGE_VM 'cat >/tmp/jobs.yaml <<"YAML"
+services:
+  tick:
+    image: busybox:1.36
+    command: ["sh", "-c", "echo tick from $$UNPACK_JOB"]
+    x-schedule: "* * * * *"
+  slow:
+    image: busybox:1.37
+    command: ["sleep", "600"]
+    x-schedule: "* * * * *"
+    x-timeout: 130s
+    x-machines: node-1
+  broken:
+    image: busybox:1.37
+    command: ["sh", "-c", "echo oops >&2; exit 3"]
+    x-schedule: "@yearly"
+    x-timezone: Europe/Berlin
+YAML
+cat >/tmp/clash.yaml <<"YAML"
+services:
+  alerty:
+    image: busybox:1.37
+    x-schedule: "@daily"
+YAML'
+# Without its colors: the plan styles the names.
+sh_ $EDGE_VM 'unpack deploy -f /tmp/jobs.yaml -y' 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$S/jobs-deploy.txt"
+check "deploy plans the three jobs" test "$(grep -c 'create job' "$S/jobs-deploy.txt")" = 3
+check "slow is on node-1, as x-machines says" grep -q 'create job slow on node-1' "$S/jobs-deploy.txt"
+check "job ls lists them, with their next run" sh_ $EDGE_VM 'test "$(unpack job ls | grep -cE "^ *(tick|slow|broken) ")" = 3 &&
+  unpack job ls | grep broken | grep -q "Europe/Berlin"'
+check "deploying them again changes nothing" sh_ $EDGE_VM 'unpack deploy -f /tmp/jobs.yaml -y | grep -q "up to date"'
+check "a job can't take a service's name" sh_ $EDGE_VM "unpack deploy -f /tmp/clash.yaml -y 2>&1 | grep -q \"'alerty' is a service\""
+check "jobs aren't listed as services" sh_ $EDGE_VM '! unpack ls | grep -qE "^(tick|slow|broken) "'
+
+check "run broken now" quiet sh_ $EDGE_VM 'unpack job run broken | grep -q "Run 1 of job broken started"'
+check "its run failed with exit code 3" until_ok 12 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  jobs_q 'unpack job runs broken' | grep -E ' failed .* 3 ' | grep -q 'run by hand'"
+check "its output is kept" sh_ $EDGE_VM 'unpack job logs broken 2>/dev/null | grep -qx oops'
+check "it raised job_failed" until_ok 6 sh -c "$(declare -f sh_ hook_lines); NODE1_VM=$NODE1_VM
+  hook_lines | grep '\"event\": \"firing\", \"rule\": \"job_failed\"' | grep -q 'Job broken on .* failed: exited with code 3'"
+check "with its own override off, a failure doesn't alert" quiet sh_ $EDGE_VM 'unpack alert override service broken job_failed off &&
+  unpack alert override ls | grep -q "service broken .*job_failed .*off" && unpack job run broken'
+sleep 15
+check "the run failed, without an alert" sh -c "test \"\$($(declare -f sh_ hook_lines); NODE1_VM=$NODE1_VM; hook_lines |
+  grep -c 'Job broken on')\" = 1 && $(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM; test \"\$(jobs_q 'unpack job runs broken' |
+  grep -c ' failed ')\" = 2"
+
+check "tick pulled its image and ran" until_ok 30 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  jobs_q 'unpack job runs tick' | grep -q ' succeeded '"
+check "tick's output names its job" sh_ $EDGE_VM 'unpack job logs tick | grep -qx "tick from tick"'
+check "slow: two runs skipped while the first went on" until_ok 40 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  test \"\$(jobs_q 'unpack job runs slow' | grep -c ' skipped ')\" -ge 2"
+check "slow: the first run timed out" until_ok 12 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  jobs_q 'unpack job runs slow' | grep -q 'timed out .*still running after 2m10s'"
+hook_lines >"$S/hook-jobs.txt"
+check "slow: job_failed for two skips in a row, and for the timeout" sh -c "grep '\"rule\": \"job_failed\"' '$S/hook-jobs.txt' |
+  grep -q 'Job slow on node-1 was skipped twice' && grep '\"rule\": \"job_failed\"' '$S/hook-jobs.txt' |
+  grep -q 'Job slow on node-1 timed out'"
+check "slow: the next run starts on time" until_ok 15 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  jobs_q 'unpack job runs slow -n 1' | grep -q ' running '"
+check "job stop stops it" quiet sh_ $EDGE_VM 'unpack job stop slow'
+check "slow: the run is stopped" until_ok 6 sh -c "$(declare -f sh_ jobs_q); EDGE_VM=$EDGE_VM
+  jobs_q 'unpack job runs slow -n 1' | grep -q 'stopped .*stopped by request'"
+check "remove the jobs" quiet sh_ $EDGE_VM 'unpack job rm tick slow broken && unpack alert override service broken job_failed clear'
+check "no job is left, nor any run's container" until_ok 6 sh -c "$(declare -f sh_); VMS='$VMS'
+  limactl shell --workdir / $EDGE_VM unpack job ls 2>/dev/null | grep -q 'No jobs' || exit 1
+  for vm in \$VMS; do test -z \"\$(limactl shell --workdir / \$vm sudo docker ps -aq --filter label=unpack.service.hook=job)\" || exit 1; done"
+
 sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty container_down clear
   unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail
   unpack alert channel rm discord; unpack alert channel rm teams; unpack alert channel rm telegram' \

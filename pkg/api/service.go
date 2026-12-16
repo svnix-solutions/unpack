@@ -20,6 +20,9 @@ import (
 const (
 	ServiceModeReplicated = "replicated"
 	ServiceModeGlobal     = "global"
+	// ServiceModeJob is a scheduled job: no container runs until the job is due, then one runs to completion on the
+	// job's machine. Its ServiceSpec.Job says when.
+	ServiceModeJob = "job"
 
 	// UpdateOrderStartFirst starts the new container before stopping the old one.
 	// This minimizes downtime but briefly runs both containers.
@@ -92,6 +95,8 @@ type ServiceSpec struct {
 	// PreDeploy is an optional hook that runs a command in a temporary container before deploying the service.
 	// The container uses the service's image and inherits its configuration.
 	PreDeploy *PreDeployHook `json:",omitempty"`
+	// Job makes the service a scheduled job (ServiceModeJob) instead of a long-running service.
+	Job *JobSpec `json:",omitempty"`
 	// Replicas is the number of containers to run for the service. Only valid for a replicated service.
 	Replicas uint `json:",omitempty"`
 	// UpdateConfig configures how the service is updated during a deployment.
@@ -141,6 +146,10 @@ func (s *ServiceSpec) MountedDockerVolumes() []VolumeSpec {
 func (s *ServiceSpec) SetDefaults() ServiceSpec {
 	spec := s.Clone()
 
+	if spec.Job != nil {
+		spec.Mode = ServiceModeJob
+		spec.Replicas = 0
+	}
 	if spec.Mode == "" {
 		spec.Mode = ServiceModeReplicated
 	}
@@ -168,9 +177,12 @@ func (s *ServiceSpec) Validate() error {
 	}
 
 	switch s.Mode {
-	case "", ServiceModeGlobal, ServiceModeReplicated:
+	case "", ServiceModeGlobal, ServiceModeReplicated, ServiceModeJob:
 	default:
 		return fmt.Errorf("invalid mode: %q", s.Mode)
+	}
+	if err := s.validateJob(); err != nil {
+		return err
 	}
 
 	if s.Name != "" {
@@ -254,6 +266,14 @@ func (s *ServiceSpec) Clone() ServiceSpec {
 	spec.Container = s.Container.Clone()
 	spec.Labels = maps.Clone(s.Labels)
 	spec.PreDeploy = s.PreDeploy.Clone()
+	if s.Job != nil {
+		job := *s.Job
+		if s.Job.CatchUp != nil {
+			catchUp := *s.Job.CatchUp
+			job.CatchUp = &catchUp
+		}
+		spec.Job = &job
+	}
 
 	if s.Ports != nil {
 		spec.Ports = make([]PortSpec, len(s.Ports))

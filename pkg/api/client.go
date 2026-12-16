@@ -43,6 +43,12 @@ type SecretClient interface {
 	SecretRevisions(ctx context.Context) (map[string]string, error)
 }
 
+// JobClient manages scheduled jobs.
+type JobClient interface {
+	ListJobs(ctx context.Context) ([]Job, error)
+	PutJob(ctx context.Context, j Job) (Job, error)
+}
+
 type DNSClient interface {
 	GetDomain(ctx context.Context) (ClusterDomain, error)
 }

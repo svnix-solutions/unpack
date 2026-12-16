@@ -30,6 +30,8 @@ const (
 	CreateServiceContainerRequest_SERVICE CreateServiceContainerRequest_ContainerType = 0
 	// PRE_DEPLOY is a one-shot container for a pre-deploy hook to run before service deployment.
 	CreateServiceContainerRequest_PRE_DEPLOY CreateServiceContainerRequest_ContainerType = 1
+	// JOB is one run of a scheduled job: it runs once to completion, and is removed afterwards.
+	CreateServiceContainerRequest_JOB CreateServiceContainerRequest_ContainerType = 2
 )
 
 // Enum value maps for CreateServiceContainerRequest_ContainerType.
@@ -37,10 +39,12 @@ var (
 	CreateServiceContainerRequest_ContainerType_name = map[int32]string{
 		0: "SERVICE",
 		1: "PRE_DEPLOY",
+		2: "JOB",
 	}
 	CreateServiceContainerRequest_ContainerType_value = map[string]int32{
 		"SERVICE":    0,
 		"PRE_DEPLOY": 1,
+		"JOB":        2,
 	}
 )
 
@@ -2562,17 +2566,18 @@ const file_api_pb_docker_proto_rawDesc = "" +
 	"\bresponse\x18\x02 \x01(\fR\bresponse\";\n" +
 	"\x13RemoveVolumeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"\x8f\x02\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"\x98\x02\n" +
 	"\x1dCreateServiceContainerRequest\x12\x1d\n" +
 	"\n" +
 	"service_id\x18\x01 \x01(\tR\tserviceId\x12!\n" +
 	"\fservice_spec\x18\x02 \x01(\fR\vserviceSpec\x12%\n" +
 	"\x0econtainer_name\x18\x03 \x01(\tR\rcontainerName\x12W\n" +
-	"\x0econtainer_type\x18\x04 \x01(\x0e20.api.CreateServiceContainerRequest.ContainerTypeR\rcontainerType\",\n" +
+	"\x0econtainer_type\x18\x04 \x01(\x0e20.api.CreateServiceContainerRequest.ContainerTypeR\rcontainerType\"5\n" +
 	"\rContainerType\x12\v\n" +
 	"\aSERVICE\x10\x00\x12\x0e\n" +
 	"\n" +
-	"PRE_DEPLOY\x10\x01\"S\n" +
+	"PRE_DEPLOY\x10\x01\x12\a\n" +
+	"\x03JOB\x10\x02\"S\n" +
 	"\x10ServiceContainer\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\fR\tcontainer\x12!\n" +
 	"\fservice_spec\x18\x02 \x01(\fR\vserviceSpec\"\xf5\x01\n" +

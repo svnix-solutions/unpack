@@ -42,6 +42,9 @@ const (
 	LabelHook = "unpack.service.hook"
 	// LabelHookPreDeploy indicates that the container is a pre-deploy hook that runs before deploying the service.
 	LabelHookPreDeploy = "pre-deploy"
+	// LabelHookJob indicates that the container is one run of a scheduled job. Like a deployment hook, it runs once
+	// to completion and isn't part of a running service, so everything that skips hooks skips it too.
+	LabelHookJob = "job"
 )
 
 type Container struct {
@@ -238,10 +241,16 @@ func (c *ServiceContainer) ServiceMode() string {
 	return c.ServiceSpec.Mode
 }
 
-// IsHook returns true if the container is a deployment hook (e.g. pre-deploy).
+// IsHook returns true if the container is a deployment hook (e.g. pre-deploy) or a scheduled job's run: a one-off
+// container that isn't part of a running service.
 func (c *ServiceContainer) IsHook() bool {
 	_, ok := c.Config.Labels[LabelHook]
 	return ok
+}
+
+// IsJobRun returns true if the container is one run of a scheduled job.
+func (c *ServiceContainer) IsJobRun() bool {
+	return c.Config.Labels[LabelHook] == LabelHookJob
 }
 
 // ServicePorts returns the ports this container publishes as part of its service.

@@ -102,6 +102,23 @@ func (d *Deployment) Plan(ctx context.Context) (Plan, error) {
 	}
 	plan.Volumes = volumeOps
 
+	// Scheduled jobs are stored for their machine to run, not deployed as containers.
+	var jobSpecs []api.ServiceSpec
+	serviceSpecs = slices.DeleteFunc(serviceSpecs, func(spec api.ServiceSpec) bool {
+		if spec.Job != nil {
+			jobSpecs = append(jobSpecs, spec)
+			return true
+		}
+		return false
+	})
+	slices.SortFunc(jobSpecs, func(a, b api.ServiceSpec) int { return strings.Compare(a.Name, b.Name) })
+	if err = d.checkNotJobs(ctx, serviceSpecs); err != nil {
+		return plan, err
+	}
+	if plan.Jobs, err = d.planJobs(ctx, jobSpecs); err != nil {
+		return plan, err
+	}
+
 	for _, spec := range serviceSpecs {
 		// TODO: properly handle depends_on conditions in the service deployment plan as the first operation.
 		// Pass the updated cluster state with the scheduled volumes to the deployment.
