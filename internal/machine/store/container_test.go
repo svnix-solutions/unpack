@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
@@ -64,4 +65,36 @@ func TestNormaliseContainerForStore_StripsEnv(t *testing.T) {
 		assert.Nil(t, ctr.ServiceSpec.Container.Env)
 		assert.Nil(t, ctr.ServiceSpec.PreDeploy)
 	})
+}
+
+// TestNormaliseContainerForStore_StripsConfigContents checks that configs' contents, which may hold credentials, are
+// left out of the replicated store and only their names kept, without changing the caller's spec: the machine keeps
+// the whole spec in its own database, and deploys compare against that.
+func TestNormaliseContainerForStore_StripsConfigContents(t *testing.T) {
+	t.Parallel()
+
+	configs := []api.ConfigSpec{
+		{Name: "app-conf", Content: []byte("password = config-value-ccc")},
+		{Name: "empty"},
+	}
+	ctr := api.ServiceContainer{
+		Container: api.Container{InspectResponse: container.InspectResponse{Config: &container.Config{}}},
+		ServiceSpec: api.ServiceSpec{
+			Configs: configs,
+			Container: api.ContainerSpec{
+				ConfigMounts: []api.ConfigMount{{ConfigName: "app-conf", ContainerPath: "/etc/app.conf"}},
+			},
+		},
+	}
+
+	normaliseContainerForStore(&ctr)
+
+	assert.Equal(t, []api.ConfigSpec{{Name: "app-conf"}, {Name: "empty"}}, ctr.ServiceSpec.Configs)
+	assert.Equal(t, []api.ConfigMount{{ConfigName: "app-conf", ContainerPath: "/etc/app.conf"}},
+		ctr.ServiceSpec.Container.ConfigMounts, "mounts stay, so the record still says where each config goes")
+	assert.Equal(t, "password = config-value-ccc", string(configs[0].Content), "the caller's spec is unchanged")
+
+	data, err := json.Marshal(ctr)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "config-value-ccc")
 }

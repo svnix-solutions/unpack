@@ -449,6 +449,12 @@ services:
         target: /etc/app/db.txt
         uid: '1234'
         mode: 0440
+    configs:
+      - source: app-conf
+        target: /etc/app/app.conf
+configs:
+  app-conf:
+    content: e2e-config-value-1
 secrets:
   db:
     external: true
@@ -461,6 +467,16 @@ for vm in $VMS; do
   check "$vm: the file and the variable have the value" test "$(in_vault "$vm" 'cat /run/secrets/db; echo -n /; printenv DB_PASSWORD')" = \
     "e2e-db-value-1/e2e-db-value-1"
 done
+for vm in $VMS; do
+  check "$vm: the config is in the container" test "$(in_vault "$vm" 'cat /etc/app/app.conf')" = e2e-config-value-1
+done
+# The cluster store records a config's name, not its contents: those stay in each machine's own database.
+check "no machine's store files contain the config's contents" sh -c "for vm in $VMS; do
+  limactl shell --workdir / \$vm sudo grep -rqa e2e-config-value /var/lib/unpack/corrosion && exit 1; done; true"
+vault_ids() { for vm in $VMS; do sh_ "$vm" 'sudo docker ps -qf name=vault'; done | sort | tr '\n' ' '; }
+before=$(vault_ids)
+check "redeploying it unchanged" quiet sh_ $EDGE_VM 'unpack deploy -f /tmp/secrets-app.yaml -y'
+check "keeps the same containers: the config compares equal" test "$(vault_ids)" = "$before"
 check "the files' owners and modes" test "$(in_vault $EDGE_VM 'stat -c %u:%a /run/secrets/db /etc/app/db.txt | tr "\n" " "')" = \
   "0:400 1234:440 "
 sh_ $EDGE_VM 'unpack secret ls' >"$S/secret-ls-1.txt" 2>&1
