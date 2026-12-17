@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Upgrade replaces a machine's unpackd with a newer release. The machine downloads the release for its architecture,
+// checks it against the release's checksums.txt, then a transient systemd unit replaces the binary and restarts
+// unpackd, so the restart doesn't end the upgrade. The old binary is kept: if the new unpackd doesn't come up, the
+// machine goes back to it and the status says why. Containers keep running.
+//
+// Every call works on the machine it reaches: send it to the machine to upgrade.
+service Upgrade {
+  // ListReleases returns this machine's version and the releases newer than it, newest first.
+  rpc ListReleases(google.protobuf.Empty) returns (ListReleasesResponse);
+  // UpgradeDaemon starts upgrading this machine's unpackd to a version, or to the newest release when none is given.
+  // It returns once the release is downloaded and checked and the restart is under way; follow it with
+  // GetUpgradeStatus. It refuses a version that isn't newer than the running one, and a machine that can't upgrade
+  // itself.
+  rpc UpgradeDaemon(UpgradeDaemonRequest) returns (UpgradeStatus);
+  // GetUpgradeStatus returns the last upgrade on this machine: going, done or failed.
+  rpc GetUpgradeStatus(google.protobuf.Empty) returns (UpgradeStatus);
+}
+
+message Release {
+  // Version without the "v", e.g. "0.2.0".
+  string version = 1;
+  google.protobuf.Timestamp published_at = 2;
+  // The release's page, with its notes.
+  string url = 3;
+}
+
+message ListReleasesResponse {
+  // This machine's unpackd version.
+  string version = 1;
+  // Releases newer than version, newest first. Drafts and pre-releases are left out.
+  repeated Release releases = 2;
+  // Whether this machine can upgrade itself. When it can't, reason says why, e.g. a Flatcar machine.
+  bool can_upgrade = 3;
+  string reason = 4;
+}
+
+message UpgradeDaemonRequest {
+  // Version to upgrade to, with or without the "v". Empty means the newest release.
+  string version = 1;
+}
+
+message UpgradeStatus {
+  enum State {
+    // No upgrade has run on this machine.
+    IDLE = 0;
+    // Downloading the release and checking it.
+    DOWNLOADING = 1;
+    // Replacing the binary and restarting unpackd.
+    RESTARTING = 2;
+    SUCCEEDED = 3;
+    // Failed: error says why. If the new unpackd had been started, the old one is running again.
+    FAILED = 4;
+  }
+  State state = 1;
+  string from_version = 2;
+  string to_version = 3;
+  string error = 4;
+  // Whether the old unpackd was put back after the new one didn't come up.
+  bool rolled_back = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+}

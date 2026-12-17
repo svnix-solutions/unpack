@@ -21,6 +21,7 @@ func NewRootCommand() *cobra.Command {
 		NewRmCommand(),
 		NewRTTCommand(),
 		NewUpdateCommand(),
+		NewUpgradeCommand(),
 	)
 	return cmd
 }

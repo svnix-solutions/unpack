@@ -38,6 +38,7 @@ type Client struct {
 	alerts    pb.AlertsClient
 	secrets   pb.SecretsClient
 	hooks     pb.HooksClient
+	upgrade   pb.UpgradeClient
 	leases    distlockgrpc.LeaseClient
 }
 
@@ -74,6 +75,7 @@ func New(ctx context.Context, connector Connector) (*Client, error) {
 	c.alerts = pb.NewAlertsClient(c.conn)
 	c.secrets = pb.NewSecretsClient(c.conn)
 	c.hooks = pb.NewHooksClient(c.conn)
+	c.upgrade = pb.NewUpgradeClient(c.conn)
 	c.Caddy = &CaddyClient{
 		Storage: pb.NewCaddyStorageClient(c.conn),
 		grpc:    pb.NewCaddyClient(c.conn),
