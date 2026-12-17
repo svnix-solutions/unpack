@@ -510,7 +510,7 @@ func TestARestartInterruptsRunsAndRemovesTheirContainers(t *testing.T) {
 	reopened, err := OpenRunsDB(e.dbPath)
 	require.NoError(t, err)
 	defer reopened.Close()
-	runs, err := reopened.list(context.Background(), "x", 0, 1, false)
+	runs, err := reopened.list(context.Background(), "", "x", 0, 1, false)
 	require.NoError(t, err)
 	assert.Equal(t, runInterrupted, runs[0].Status)
 }
@@ -528,8 +528,44 @@ func TestRunsAreTrimmedAndLogsCapped(t *testing.T) {
 		}
 		require.NoError(t, e.srv.runs.finish(ctx, Run{ID: id, JobID: "j", Status: runSucceeded, Log: log}))
 	}
-	runs, err := e.srv.runs.list(ctx, "j", 0, 500, true)
+	runs, err := e.srv.runs.list(ctx, "", "j", 0, 500, true)
 	require.NoError(t, err)
 	assert.Len(t, runs, keepRuns)
 	assert.Len(t, runs[0].Log, maxRunLog+len("…"))
+}
+
+// A removed job's runs go with it: a new job of the same name starts with none.
+func TestRemovedJobsRunsGo(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.clock.set(at(10, 0))
+	e.put(t, jobSpec("report", "* * * * *"), "m1-id")
+	e.put(t, jobSpec("other", "* * * * *"), "m1-id")
+	_, err := e.srv.RunJob(ctx, &pb.RunJobRequest{JobName: "report"})
+	require.NoError(t, err)
+	e.srv.wg.Wait()
+	require.Len(t, e.runs(t, "report"), 1)
+
+	_, err = e.srv.RemoveJob(ctx, &pb.RemoveJobRequest{Name: "report"})
+	require.NoError(t, err)
+	e.put(t, jobSpec("report", "* * * * *"), "m1-id")
+	assert.Empty(t, e.runs(t, "report"), "a new job of the same name has no runs, even before the next check")
+
+	_, err = e.srv.RunJob(ctx, &pb.RunJobRequest{JobName: "other"})
+	require.NoError(t, err)
+	e.srv.wg.Wait()
+	e.check(t)
+	all, err := e.srv.runs.list(ctx, "", "", 0, 500, false)
+	require.NoError(t, err)
+	require.Len(t, all, 1, "the check deleted the removed job's run")
+	assert.Equal(t, "other", all[0].JobName)
+
+	_, err = e.srv.RemoveJob(ctx, &pb.RemoveJobRequest{Name: "other"})
+	require.NoError(t, err)
+	_, err = e.srv.RemoveJob(ctx, &pb.RemoveJobRequest{Name: "report"})
+	require.NoError(t, err)
+	e.check(t)
+	all, err = e.srv.runs.list(ctx, "", "", 0, 500, false)
+	require.NoError(t, err)
+	assert.Empty(t, all, "with no jobs left, no runs are left")
 }

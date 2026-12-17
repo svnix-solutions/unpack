@@ -187,29 +187,52 @@ func (r *RunsDB) finish(ctx context.Context, run Run) error {
 	return err
 }
 
-// forgetExcept removes the state of jobs that aren't in ids: removed ones. Their runs stay until they age out.
+// forgetExcept removes the state and finished runs of jobs that aren't in ids: removed ones. A run still going is
+// removed once it has finished, at a later call.
 func (r *RunsDB) forgetExcept(ctx context.Context, ids []string) error {
-	if len(ids) == 0 {
-		_, err := r.db.ExecContext(ctx, `DELETE FROM job_state`)
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
 		return err
+	}
+	defer tx.Rollback()
+	if len(ids) == 0 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM job_state`); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM runs WHERE status != ?`, runRunning); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	q, args, err := sqlx.In(`DELETE FROM job_state WHERE job_id NOT IN (?)`, ids)
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, q, args...)
-	return err
+	if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
+	q, args, err = sqlx.In(`DELETE FROM runs WHERE status != ? AND job_id NOT IN (?)`, runRunning, ids)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, q, args...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// list returns runs newest first: a job's (by name), one run, or all.
-func (r *RunsDB) list(ctx context.Context, jobName string, runID int64, limit int, logs bool) ([]Run, error) {
+// list returns runs newest first: a job's (by ID, or else by name), one run, or all.
+func (r *RunsDB) list(ctx context.Context, jobID, jobName string, runID int64, limit int, logs bool) ([]Run, error) {
 	cols := "id, job_id, job_name, due, started, finished, status, exit_code, error, catch_up, manual, image"
 	if logs {
 		cols += ", log"
 	}
 	var where []string
 	var args []any
-	if jobName != "" {
+	switch {
+	case jobID != "":
+		where, args = append(where, "job_id = ?"), append(args, jobID)
+	case jobName != "":
 		where, args = append(where, "job_name = ?"), append(args, jobName)
 	}
 	if runID != 0 {

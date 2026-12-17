@@ -483,6 +483,8 @@ check "remove the jobs" quiet sh_ $EDGE_VM 'unpack job rm tick slow broken && un
 check "no job is left, nor any run's container" until_ok 6 sh -c "$(declare -f sh_); VMS='$VMS'
   limactl shell --workdir / $EDGE_VM unpack job ls 2>/dev/null | grep -q 'No jobs' || exit 1
   for vm in \$VMS; do test -z \"\$(limactl shell --workdir / \$vm sudo docker ps -aq --filter label=unpack.service.hook=job)\" || exit 1; done"
+check "broken made again has none of the removed job's runs" sh_ $EDGE_VM 'unpack deploy -f /tmp/jobs.yaml -y broken >/dev/null 2>&1 &&
+  unpack job runs broken | grep -q "No runs yet." && unpack job rm broken'
 
 sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty container_down clear
   unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail
