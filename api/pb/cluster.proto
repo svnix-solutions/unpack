@@ -29,6 +29,13 @@ service Cluster {
   // InspectHubConnection returns the connection of the cluster to Hub. Fails with NotFound if the cluster isn't
   // connected.
   rpc InspectHubConnection(google.protobuf.Empty) returns (HubConnection);
+
+  // PutMachineDrain marks a machine as draining, or updates its drain record. Deploys place no new containers or jobs
+  // on a draining machine. The record keeps what the drain stopped, so resuming can start it again. Works while the
+  // machine itself is down.
+  rpc PutMachineDrain(MachineDrain) returns (MachineDrain);
+  // RemoveMachineDrain makes a machine active again. Fails with NotFound if it isn't draining.
+  rpc RemoveMachineDrain(RemoveMachineDrainRequest) returns (google.protobuf.Empty);
 }
 
 message AddMachineRequest {
@@ -56,6 +63,29 @@ message MachineMember {
     DOWN = 3;
   }
   MembershipState state = 2;
+  // Set while the machine is draining; unset when it's active.
+  MachineDrain drain = 3;
+}
+
+// MachineDrain is a machine that's draining, and what the drain stopped there.
+message MachineDrain {
+  string machine_id = 1;
+  // When the machine started draining. Set by the cluster when the record is first stored.
+  google.protobuf.Timestamp since = 2;
+  // Containers the drain stopped on the machine because they couldn't move. Resuming starts them.
+  repeated DrainedContainer stopped_containers = 3;
+  // Jobs the drain paused because they couldn't move. Resuming unpauses them.
+  repeated string paused_jobs = 4;
+}
+
+message DrainedContainer {
+  string service_id = 1;
+  string service_name = 2;
+  string container_id = 3;
+}
+
+message RemoveMachineDrainRequest {
+  string machine_id = 1;
 }
 
 message ListMachinesResponse {

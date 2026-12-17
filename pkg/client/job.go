@@ -57,6 +57,17 @@ func (cli *Client) PutJob(ctx context.Context, j api.Job) (api.Job, error) {
 	return jobFromProto(pj)
 }
 
+// PauseJob pauses or unpauses a job. A paused job has no scheduled runs.
+func (cli *Client) PauseJob(ctx context.Context, name string, paused bool) (api.Job, error) {
+	pj, err := cli.jobs.PauseJob(ctx, &pb.PauseJobRequest{Name: name, Paused: paused})
+	if status.Code(err) == codes.NotFound {
+		return api.Job{}, fmt.Errorf("job '%s': %w", name, api.ErrNotFound)
+	} else if err != nil {
+		return api.Job{}, err
+	}
+	return jobFromProto(pj)
+}
+
 // RemoveJob removes a job. A run going stops.
 func (cli *Client) RemoveJob(ctx context.Context, name string) error {
 	_, err := cli.jobs.RemoveJob(ctx, &pb.RemoveJobRequest{Name: name})
@@ -93,7 +104,7 @@ func (cli *Client) StopJobRun(ctx context.Context, job api.Job) error {
 }
 
 func jobFromProto(pj *pb.Job) (api.Job, error) {
-	j := api.Job{ID: pj.Id, Name: pj.Name, MachineID: pj.MachineId, Updated: pj.Updated.AsTime()}
+	j := api.Job{ID: pj.Id, Name: pj.Name, MachineID: pj.MachineId, Updated: pj.Updated.AsTime(), Paused: pj.Paused}
 	if err := json.Unmarshal(pj.Spec, &j.Spec); err != nil {
 		return api.Job{}, fmt.Errorf("read job '%s': %w", pj.Name, err)
 	}

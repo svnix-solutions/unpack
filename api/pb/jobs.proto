@@ -24,6 +24,9 @@ service Jobs {
   rpc RunJob(RunJobRequest) returns (JobRun);
   // StopRun stops a job's run that's going. The run is recorded as stopped.
   rpc StopRun(StopJobRunRequest) returns (google.protobuf.Empty);
+  // PauseJob pauses or unpauses a job. A paused job has no scheduled runs, Run now still works. Draining a machine
+  // pauses the jobs that can't move. Storing the job again keeps it paused.
+  rpc PauseJob(PauseJobRequest) returns (Job);
 }
 
 message Job {
@@ -37,6 +40,13 @@ message Job {
   bytes spec = 4;
   // When it was last stored. Times up to it are never due: changing a job doesn't make it catch up.
   google.protobuf.Timestamp updated = 5;
+  // Paused jobs have no scheduled runs. Set with PauseJob; PutJob ignores it.
+  bool paused = 6;
+}
+
+message PauseJobRequest {
+  string name = 1;
+  bool paused = 2;
 }
 
 message ListJobsResponse {

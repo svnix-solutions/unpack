@@ -5,7 +5,7 @@
 # runs the join e2e test, the smoke test with the real daemon on unpack-edge, joins the two nodes through the
 # real join service, deploys an app across all three, builds an image from a git repository served over ssh and
 # reads files from it, snapshots a volume to S3 (RustFS) and SFTP and restores it, runs snapshot schedules (catching up after downtime),
-# runs scheduled jobs from a Compose file, sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
+# runs scheduled jobs from a Compose file, drains a machine and resumes it, sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
 # gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
 # provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
 # checks the registry lockdown, join keys and shutdown.
@@ -112,9 +112,14 @@ sh_ "$probe" "cd /tmp/unpack && pip install -q --target /tmp/pydeps grpcio grpci
 check "join keys API through the proxy: 5 checks pass" test "$(grep -c ^PASS "$S/join-keys-api.log")" = 5
 
 echo "== 6. App across nodes"
-sh_ $EDGE_VM 'unpack run -n hello --replicas 3 traefik/whoami >/dev/null 2>&1; sleep 5
-  for i in $(seq 9); do sudo docker run --rm --network unpack --dns 10.210.0.1 busybox:1.37 \
-    wget -qO- -T 3 http://hello.internal 2>/dev/null | grep ^Hostname; done' | sort | uniq -c | tee "$S/rr.txt"
+# Waits for the 3 replicas to be up, then asks until it has seen 3 hosts: 9 random picks miss one about 8% of the time.
+sh_ $EDGE_VM 'unpack run -n hello --replicas 3 traefik/whoami >/dev/null 2>&1
+  rm -f /tmp/rr-hosts
+  for i in $(seq 30); do [ "$(unpack service inspect hello 2>/dev/null | grep -c " Up ")" -ge 3 ] && break; sleep 2; done
+  for i in $(seq 30); do sudo docker run --rm --network unpack --dns 10.210.0.1 busybox:1.37 \
+    wget -qO- -T 3 http://hello.internal 2>/dev/null | grep ^Hostname >>/tmp/rr-hosts
+    [ "$(sort -u /tmp/rr-hosts | wc -l)" -ge 3 ] && break; done
+  sort /tmp/rr-hosts | uniq -c; rm -f /tmp/rr-hosts' | tee "$S/rr.txt"
 check "DNS round-robin reaches all 3 replicas" test "$(wc -l <"$S/rr.txt" | tr -d ' ')" = 3
 check "image push to all nodes" sh_ $EDGE_VM 'sudo docker pull -q alpine:3.20 >/dev/null &&
   sg docker -c "unpack image push alpine:3.20" >/dev/null 2>&1'
@@ -483,6 +488,89 @@ sh_ $EDGE_VM 'unpack service rm alerty; unpack alert override service alerty con
   unpack alert override service alerty service_degraded clear; unpack alert channel rm hook; unpack alert channel rm mail
   unpack alert channel rm discord; unpack alert channel rm teams; unpack alert channel rm telegram' \
   >>"$S/alert-setup.log" 2>&1
+
+echo "== 6g (continued). Draining machines"
+NODE2_VM=${NODE_VMS##* }
+# lima-unpack-node2 drains: a replicated service moves off it, a global one stays, a service with its volume there can't move and is
+# stopped, the job placed on it moves, and a job pinned to it is paused. Then it resumes.
+sh_ $EDGE_VM 'cat >/tmp/drain.yaml <<"YAML"
+services:
+  dweb:
+    image: busybox:1.37
+    command: [sleep, "86400"]
+    deploy: {replicas: 3}
+  dglobal:
+    image: busybox:1.37
+    command: [sleep, "86400"]
+    deploy: {mode: global}
+  ddb:
+    image: busybox:1.37
+    command: [sleep, "86400"]
+    volumes: [ddata:/data]
+    x-machines: lima-unpack-node2
+  djob-a: &job
+    image: busybox:1.37
+    command: [echo, hi]
+    x-schedule: "@daily"
+  djob-b: *job
+  djob-c: *job
+  dpin:
+    image: busybox:1.37
+    command: [echo, pinned]
+    x-schedule: "* * * * *"
+    x-machines: lima-unpack-node2
+volumes:
+  ddata:
+YAML
+cat >/tmp/drain-new.yaml <<"YAML"
+services:
+  dnew:
+    image: busybox:1.37
+    command: [sleep, "86400"]
+    x-machines: lima-unpack-node2
+YAML'
+nocolor() { sed 's/\x1b\[[0-9;]*m//g'; }
+# running SERVICE VM: how many of the service's containers run on the VM.
+running() { sh_ "$2" "sudo docker ps -q --filter label=unpack.service.name=$1 | wc -l" 2>/dev/null | tr -d ' '; }
+check "deploy the drain project" quiet sh_ $EDGE_VM 'unpack deploy -f /tmp/drain.yaml -y'
+job_on_node2=$(sh_ $EDGE_VM 'unpack job ls' 2>/dev/null | nocolor | awk '$1 ~ /^djob-/ && $3 == "lima-unpack-node2" {print $1}')
+check "a job and a dweb replica are on lima-unpack-node2 ($job_on_node2)" sh -c "test -n '$job_on_node2' &&
+  test \"\$($(declare -f sh_ running); running dweb $NODE2_VM)\" -ge 1"
+sh_ $EDGE_VM 'unpack machine drain lima-unpack-node2 -y' 2>&1 | nocolor >"$S/drain-pinned.txt"
+check "without --stop-pinned, the drain lists what can't move and is cancelled" sh -c "
+  grep -q \"can't move service ddb: its volume ddata is on this machine\" '$S/drain-pinned.txt' &&
+  grep -q \"can't move job dpin: x-machines allows no other active machine\" '$S/drain-pinned.txt' &&
+  grep -q 'lima-unpack-node2 is active again' '$S/drain-pinned.txt'"
+check "and lima-unpack-node2 isn't draining" sh -c "$(declare -f sh_); EDGE_VM=$EDGE_VM; ! sh_ \$EDGE_VM 'unpack machine ls' |
+  grep -q draining"
+sh_ $EDGE_VM 'unpack machine drain lima-unpack-node2 --stop-pinned -y' 2>&1 | nocolor >"$S/drain.txt"
+check "drain lima-unpack-node2 with --stop-pinned" grep -q 'lima-unpack-node2 is draining' "$S/drain.txt"
+check "the plan moved dweb and $job_on_node2, and kept dglobal" sh -c "grep -q 'move service dweb' '$S/drain.txt' &&
+  grep -q 'move job $job_on_node2 to' '$S/drain.txt' && grep -q 'keep global service dglobal' '$S/drain.txt'"
+check "machine ls shows lima-unpack-node2 draining" sh -c "$(declare -f sh_); EDGE_VM=$EDGE_VM; sh_ \$EDGE_VM 'unpack machine ls' |
+  grep lima-unpack-node2 | grep -q 'Up, draining'"
+check "dweb has no container on lima-unpack-node2, and 3 elsewhere" sh -c "$(declare -f sh_ running)
+  test \"\$(running dweb $NODE2_VM)\" = 0 && test \"\$((\$(running dweb $EDGE_VM) + \$(running dweb $NODE1_VM)))\" = 3"
+check "dglobal still runs on lima-unpack-node2" test "$(running dglobal $NODE2_VM)" = 1
+check "ddb is stopped on lima-unpack-node2" test "$(running ddb $NODE2_VM)" = 0
+check "no job is left on lima-unpack-node2 but the paused dpin" sh -c "$(declare -f sh_ nocolor); EDGE_VM=$EDGE_VM
+  sh_ \$EDGE_VM 'unpack job ls' | nocolor | grep -E '^ *d(job|pin)' | grep ' lima-unpack-node2 ' >'$S/drain-jobs.txt'
+  test \"\$(wc -l <'$S/drain-jobs.txt' | tr -d ' ')\" = 1 && grep -q '^ *dpin .*paused' '$S/drain-jobs.txt'"
+dpin_runs() { sh_ $EDGE_VM 'unpack job runs dpin -n 200' 2>/dev/null | grep -c ' succeeded '; }
+dpin_before=$(dpin_runs)
+sleep 65
+check "the paused job didn't run" test "$(dpin_runs)" = "$dpin_before"
+check "a deploy can't place a service on the draining machine" sh -c "$(declare -f sh_); EDGE_VM=$EDGE_VM
+  sh_ \$EDGE_VM 'unpack deploy -f /tmp/drain-new.yaml -y' 2>&1 | grep -q 'lima-unpack-node2, is draining'"
+sh_ $EDGE_VM 'unpack machine resume lima-unpack-node2' 2>&1 | nocolor >"$S/resume.txt"
+check "resume starts ddb and unpauses dpin" sh -c "grep -q 'Started container .* of service ddb' '$S/resume.txt' &&
+  grep -q 'Unpaused job dpin' '$S/resume.txt' && grep -q 'lima-unpack-node2 is active again' '$S/resume.txt'"
+check "ddb runs on lima-unpack-node2 again" test "$(running ddb $NODE2_VM)" = 1
+check "lima-unpack-node2 isn't draining" sh -c "$(declare -f sh_); EDGE_VM=$EDGE_VM; ! sh_ \$EDGE_VM 'unpack machine ls' |
+  grep -q draining"
+check "dpin runs again" until_ok 20 sh -c "$(declare -f sh_ dpin_runs); EDGE_VM=$EDGE_VM; test \"\$(dpin_runs)\" -gt $dpin_before"
+sh_ $EDGE_VM 'unpack rm dweb dglobal ddb; unpack job rm djob-a djob-b djob-c dpin; unpack volume rm -f -y ddata -m lima-unpack-node2' \
+  >"$S/drain-cleanup.log" 2>&1
 
 echo "== 6h. Secrets"
 # Every machine holds the same cluster key. A secret is sealed in the cluster store, and a global service gets it on

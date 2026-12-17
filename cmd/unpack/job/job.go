@@ -102,6 +102,9 @@ func newListCommand() *cobra.Command {
 						next = runs[0].Local().Format("2006-01-02 15:04")
 					}
 				}
+				if j.Paused {
+					next = "paused (machine draining)"
+				}
 				last := "-"
 				if runs, err := c.ListJobRuns(ctx, j, 0, 1, false); err == nil && len(runs) > 0 {
 					last = fmt.Sprintf("%s %s", runs[0].Started.AsTime().Local().Format("2006-01-02 15:04"),

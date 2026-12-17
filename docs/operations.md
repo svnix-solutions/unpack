@@ -45,6 +45,38 @@ unpack wg show         # WireGuard peers and handshakes on a machine
 A machine shown as `Down` or `Suspect` can't be reached by the others. Check that it's running and that at
 least one side of each pair can reach the other's WireGuard port.
 
+## Draining a machine
+
+Before maintenance, such as an OS update or a reboot, drain the machine:
+
+```sh
+unpack machine drain NAME                  # shows the plan and asks
+unpack machine drain NAME --stop-pinned -y # also stops what can't move, without asking
+unpack machine resume NAME                 # afterwards
+```
+
+The machine is marked as draining first, so deploys place no new containers, jobs or volumes on it. A deploy whose
+service can only run there (its `x-machines`, or a volume on it) fails until the machine resumes. Then the plan shows
+what happens to what's there:
+
+- **Replicated services** move: new containers start on other machines, then the ones on the drained machine are
+  removed. Pre-deploy hooks don't run, and containers on other machines aren't changed.
+- **Global services**, such as Caddy, keep running there. Deploys still update them.
+- **Scheduled jobs** move to the active machine with the fewest jobs.
+- **Services and jobs that can't move**, because their volume is on the machine or their `x-machines` allows no
+  other active machine, are listed with the reason. `--stop-pinned` stops those services' containers on the machine
+  and pauses those jobs: they have no scheduled runs, though `unpack job run` still works. Without it the drain is
+  cancelled, and the machine is active again.
+- **Capacity:** the plan warns when another machine would go over 90% of its memory, counting each moved container
+  at what it uses now.
+
+`unpack machine ls` shows the machine as `Up, draining`, and `unpack job ls` shows paused jobs. Draining a machine
+that's already draining plans again and keeps what was stopped. The machine must be up.
+
+`unpack machine resume` starts the containers the drain stopped and unpauses the jobs it paused (runs missed while
+paused aren't caught up), then makes the machine active. Nothing else moves back: the next deploy spreads containers
+again. Volumes don't move: to move one, snapshot it and restore it on another machine ([snapshots](snapshots.md)).
+
 ## Upgrades
 
 - **unpackd** on regular Linux machines: run `scripts/install.sh` again on the machine with

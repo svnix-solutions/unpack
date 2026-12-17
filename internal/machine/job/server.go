@@ -149,6 +149,9 @@ func (s *Server) check(ctx context.Context, machineID string) {
 }
 
 func (s *Server) checkJob(ctx context.Context, j Job) error {
+	if j.Paused {
+		return nil
+	}
 	spec := j.Spec.SetDefaults()
 	cs, err := schedule.Parse(spec.Job.Schedule, spec.Job.TimeZone)
 	if err != nil {
@@ -385,6 +388,21 @@ func (s *Server) ListJobs(ctx context.Context, _ *emptypb.Empty) (*pb.ListJobsRe
 	return resp, nil
 }
 
+func (s *Server) PauseJob(ctx context.Context, req *pb.PauseJobRequest) (*pb.Job, error) {
+	j, err := s.jobs.setPaused(ctx, req.Name, req.Paused, s.now())
+	if errors.Is(err, store.ErrKeyNotFound) {
+		return nil, status.Errorf(codes.NotFound, "job %q not found", req.Name)
+	} else if err != nil {
+		return nil, status.Errorf(codes.Internal, "pause job: %v", err)
+	}
+	if req.Paused {
+		slog.Info("Job paused.", "job", j.Name)
+	} else {
+		slog.Info("Job unpaused.", "job", j.Name)
+	}
+	return jobToProto(j)
+}
+
 func (s *Server) RemoveJob(ctx context.Context, req *pb.RemoveJobRequest) (*emptypb.Empty, error) {
 	if err := s.jobs.remove(ctx, req.Name); err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
@@ -486,7 +504,8 @@ func jobToProto(j Job) (*pb.Job, error) {
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "encode job spec: %v", err)
 	}
-	return &pb.Job{Id: j.ID, Name: j.Name, MachineId: j.MachineID, Spec: spec, Updated: timestamppb.New(j.Updated)}, nil
+	return &pb.Job{Id: j.ID, Name: j.Name, MachineId: j.MachineID, Spec: spec, Updated: timestamppb.New(j.Updated),
+		Paused: j.Paused}, nil
 }
 
 var runStatuses = map[string]pb.JobRunStatus{

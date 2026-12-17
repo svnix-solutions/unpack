@@ -161,3 +161,15 @@ func (cli *Client) WaitForStoreVersion(ctx context.Context, minVersion api.Store
 	_, err := cli.MachineClient.WaitForStoreVersion(ctx, &pb.WaitForStoreVersionRequest{MinVersion: minVersion})
 	return err
 }
+
+// PutMachineDrain marks a machine as draining, or updates its drain record.
+func (cli *Client) PutMachineDrain(ctx context.Context, d *pb.MachineDrain) (*pb.MachineDrain, error) {
+	return cli.ClusterClient.PutMachineDrain(ctx, d)
+}
+
+// RemoveMachineDrain makes a draining machine active again. It doesn't start what the drain stopped: drain.Resume
+// does.
+func (cli *Client) RemoveMachineDrain(ctx context.Context, machineID string) error {
+	_, err := cli.ClusterClient.RemoveMachineDrain(ctx, &pb.RemoveMachineDrainRequest{MachineId: machineID})
+	return err
+}

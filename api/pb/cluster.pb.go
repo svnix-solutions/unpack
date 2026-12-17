@@ -126,7 +126,7 @@ func (x DNSRecord_RecordType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DNSRecord_RecordType.Descriptor instead.
 func (DNSRecord_RecordType) EnumDescriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{10, 0}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type AddMachineRequest struct {
@@ -234,9 +234,11 @@ func (x *AddMachineResponse) GetMachine() *MachineInfo {
 }
 
 type MachineMember struct {
-	state         protoimpl.MessageState        `protogen:"open.v1"`
-	Machine       *MachineInfo                  `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
-	State         MachineMember_MembershipState `protobuf:"varint,2,opt,name=state,proto3,enum=api.MachineMember_MembershipState" json:"state,omitempty"`
+	state   protoimpl.MessageState        `protogen:"open.v1"`
+	Machine *MachineInfo                  `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
+	State   MachineMember_MembershipState `protobuf:"varint,2,opt,name=state,proto3,enum=api.MachineMember_MembershipState" json:"state,omitempty"`
+	// Set while the machine is draining; unset when it's active.
+	Drain         *MachineDrain `protobuf:"bytes,3,opt,name=drain,proto3" json:"drain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -285,6 +287,189 @@ func (x *MachineMember) GetState() MachineMember_MembershipState {
 	return MachineMember_UNKNOWN
 }
 
+func (x *MachineMember) GetDrain() *MachineDrain {
+	if x != nil {
+		return x.Drain
+	}
+	return nil
+}
+
+// MachineDrain is a machine that's draining, and what the drain stopped there.
+type MachineDrain struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MachineId string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// When the machine started draining. Set by the cluster when the record is first stored.
+	Since *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
+	// Containers the drain stopped on the machine because they couldn't move. Resuming starts them.
+	StoppedContainers []*DrainedContainer `protobuf:"bytes,3,rep,name=stopped_containers,json=stoppedContainers,proto3" json:"stopped_containers,omitempty"`
+	// Jobs the drain paused because they couldn't move. Resuming unpauses them.
+	PausedJobs    []string `protobuf:"bytes,4,rep,name=paused_jobs,json=pausedJobs,proto3" json:"paused_jobs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MachineDrain) Reset() {
+	*x = MachineDrain{}
+	mi := &file_api_pb_cluster_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MachineDrain) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MachineDrain) ProtoMessage() {}
+
+func (x *MachineDrain) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_cluster_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MachineDrain.ProtoReflect.Descriptor instead.
+func (*MachineDrain) Descriptor() ([]byte, []int) {
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *MachineDrain) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *MachineDrain) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *MachineDrain) GetStoppedContainers() []*DrainedContainer {
+	if x != nil {
+		return x.StoppedContainers
+	}
+	return nil
+}
+
+func (x *MachineDrain) GetPausedJobs() []string {
+	if x != nil {
+		return x.PausedJobs
+	}
+	return nil
+}
+
+type DrainedContainer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ServiceId     string                 `protobuf:"bytes,1,opt,name=service_id,json=serviceId,proto3" json:"service_id,omitempty"`
+	ServiceName   string                 `protobuf:"bytes,2,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
+	ContainerId   string                 `protobuf:"bytes,3,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DrainedContainer) Reset() {
+	*x = DrainedContainer{}
+	mi := &file_api_pb_cluster_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DrainedContainer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DrainedContainer) ProtoMessage() {}
+
+func (x *DrainedContainer) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_cluster_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DrainedContainer.ProtoReflect.Descriptor instead.
+func (*DrainedContainer) Descriptor() ([]byte, []int) {
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DrainedContainer) GetServiceId() string {
+	if x != nil {
+		return x.ServiceId
+	}
+	return ""
+}
+
+func (x *DrainedContainer) GetServiceName() string {
+	if x != nil {
+		return x.ServiceName
+	}
+	return ""
+}
+
+func (x *DrainedContainer) GetContainerId() string {
+	if x != nil {
+		return x.ContainerId
+	}
+	return ""
+}
+
+type RemoveMachineDrainRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveMachineDrainRequest) Reset() {
+	*x = RemoveMachineDrainRequest{}
+	mi := &file_api_pb_cluster_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveMachineDrainRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveMachineDrainRequest) ProtoMessage() {}
+
+func (x *RemoveMachineDrainRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_cluster_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveMachineDrainRequest.ProtoReflect.Descriptor instead.
+func (*RemoveMachineDrainRequest) Descriptor() ([]byte, []int) {
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RemoveMachineDrainRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
 type ListMachinesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Machines      []*MachineMember       `protobuf:"bytes,1,rep,name=machines,proto3" json:"machines,omitempty"`
@@ -294,7 +479,7 @@ type ListMachinesResponse struct {
 
 func (x *ListMachinesResponse) Reset() {
 	*x = ListMachinesResponse{}
-	mi := &file_api_pb_cluster_proto_msgTypes[3]
+	mi := &file_api_pb_cluster_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -306,7 +491,7 @@ func (x *ListMachinesResponse) String() string {
 func (*ListMachinesResponse) ProtoMessage() {}
 
 func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[3]
+	mi := &file_api_pb_cluster_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -319,7 +504,7 @@ func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesResponse.ProtoReflect.Descriptor instead.
 func (*ListMachinesResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{3}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListMachinesResponse) GetMachines() []*MachineMember {
@@ -338,7 +523,7 @@ type RemoveMachineRequest struct {
 
 func (x *RemoveMachineRequest) Reset() {
 	*x = RemoveMachineRequest{}
-	mi := &file_api_pb_cluster_proto_msgTypes[4]
+	mi := &file_api_pb_cluster_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -350,7 +535,7 @@ func (x *RemoveMachineRequest) String() string {
 func (*RemoveMachineRequest) ProtoMessage() {}
 
 func (x *RemoveMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[4]
+	mi := &file_api_pb_cluster_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -363,7 +548,7 @@ func (x *RemoveMachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMachineRequest.ProtoReflect.Descriptor instead.
 func (*RemoveMachineRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{4}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RemoveMachineRequest) GetId() string {
@@ -385,7 +570,7 @@ type Domain struct {
 
 func (x *Domain) Reset() {
 	*x = Domain{}
-	mi := &file_api_pb_cluster_proto_msgTypes[5]
+	mi := &file_api_pb_cluster_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -397,7 +582,7 @@ func (x *Domain) String() string {
 func (*Domain) ProtoMessage() {}
 
 func (x *Domain) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[5]
+	mi := &file_api_pb_cluster_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -410,7 +595,7 @@ func (x *Domain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Domain.ProtoReflect.Descriptor instead.
 func (*Domain) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{5}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Domain) GetName() string {
@@ -436,7 +621,7 @@ type ReserveDomainRequest struct {
 
 func (x *ReserveDomainRequest) Reset() {
 	*x = ReserveDomainRequest{}
-	mi := &file_api_pb_cluster_proto_msgTypes[6]
+	mi := &file_api_pb_cluster_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +633,7 @@ func (x *ReserveDomainRequest) String() string {
 func (*ReserveDomainRequest) ProtoMessage() {}
 
 func (x *ReserveDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[6]
+	mi := &file_api_pb_cluster_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +646,7 @@ func (x *ReserveDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReserveDomainRequest.ProtoReflect.Descriptor instead.
 func (*ReserveDomainRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{6}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ReserveDomainRequest) GetEndpoint() string {
@@ -481,7 +666,7 @@ type SetDomainRequest struct {
 
 func (x *SetDomainRequest) Reset() {
 	*x = SetDomainRequest{}
-	mi := &file_api_pb_cluster_proto_msgTypes[7]
+	mi := &file_api_pb_cluster_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -493,7 +678,7 @@ func (x *SetDomainRequest) String() string {
 func (*SetDomainRequest) ProtoMessage() {}
 
 func (x *SetDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[7]
+	mi := &file_api_pb_cluster_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -506,7 +691,7 @@ func (x *SetDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetDomainRequest.ProtoReflect.Descriptor instead.
 func (*SetDomainRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{7}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SetDomainRequest) GetName() string {
@@ -525,7 +710,7 @@ type CreateDomainRecordsRequest struct {
 
 func (x *CreateDomainRecordsRequest) Reset() {
 	*x = CreateDomainRecordsRequest{}
-	mi := &file_api_pb_cluster_proto_msgTypes[8]
+	mi := &file_api_pb_cluster_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +722,7 @@ func (x *CreateDomainRecordsRequest) String() string {
 func (*CreateDomainRecordsRequest) ProtoMessage() {}
 
 func (x *CreateDomainRecordsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[8]
+	mi := &file_api_pb_cluster_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +735,7 @@ func (x *CreateDomainRecordsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDomainRecordsRequest.ProtoReflect.Descriptor instead.
 func (*CreateDomainRecordsRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{8}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreateDomainRecordsRequest) GetRecords() []*DNSRecord {
@@ -569,7 +754,7 @@ type CreateDomainRecordsResponse struct {
 
 func (x *CreateDomainRecordsResponse) Reset() {
 	*x = CreateDomainRecordsResponse{}
-	mi := &file_api_pb_cluster_proto_msgTypes[9]
+	mi := &file_api_pb_cluster_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +766,7 @@ func (x *CreateDomainRecordsResponse) String() string {
 func (*CreateDomainRecordsResponse) ProtoMessage() {}
 
 func (x *CreateDomainRecordsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[9]
+	mi := &file_api_pb_cluster_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +779,7 @@ func (x *CreateDomainRecordsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDomainRecordsResponse.ProtoReflect.Descriptor instead.
 func (*CreateDomainRecordsResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{9}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateDomainRecordsResponse) GetRecords() []*DNSRecord {
@@ -615,7 +800,7 @@ type DNSRecord struct {
 
 func (x *DNSRecord) Reset() {
 	*x = DNSRecord{}
-	mi := &file_api_pb_cluster_proto_msgTypes[10]
+	mi := &file_api_pb_cluster_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +812,7 @@ func (x *DNSRecord) String() string {
 func (*DNSRecord) ProtoMessage() {}
 
 func (x *DNSRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[10]
+	mi := &file_api_pb_cluster_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -640,7 +825,7 @@ func (x *DNSRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DNSRecord.ProtoReflect.Descriptor instead.
 func (*DNSRecord) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{10}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DNSRecord) GetName() string {
@@ -676,7 +861,7 @@ type ConnectHubRequest struct {
 
 func (x *ConnectHubRequest) Reset() {
 	*x = ConnectHubRequest{}
-	mi := &file_api_pb_cluster_proto_msgTypes[11]
+	mi := &file_api_pb_cluster_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -688,7 +873,7 @@ func (x *ConnectHubRequest) String() string {
 func (*ConnectHubRequest) ProtoMessage() {}
 
 func (x *ConnectHubRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[11]
+	mi := &file_api_pb_cluster_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -701,7 +886,7 @@ func (x *ConnectHubRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectHubRequest.ProtoReflect.Descriptor instead.
 func (*ConnectHubRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{11}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ConnectHubRequest) GetEndpoint() string {
@@ -733,7 +918,7 @@ type HubConnection struct {
 
 func (x *HubConnection) Reset() {
 	*x = HubConnection{}
-	mi := &file_api_pb_cluster_proto_msgTypes[12]
+	mi := &file_api_pb_cluster_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +930,7 @@ func (x *HubConnection) String() string {
 func (*HubConnection) ProtoMessage() {}
 
 func (x *HubConnection) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_cluster_proto_msgTypes[12]
+	mi := &file_api_pb_cluster_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +943,7 @@ func (x *HubConnection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HubConnection.ProtoReflect.Descriptor instead.
 func (*HubConnection) Descriptor() ([]byte, []int) {
-	return file_api_pb_cluster_proto_rawDescGZIP(), []int{12}
+	return file_api_pb_cluster_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HubConnection) GetEndpoint() string {
@@ -792,15 +977,31 @@ const file_api_pb_cluster_proto_rawDesc = "" +
 	"\anetwork\x18\x02 \x01(\v2\x12.api.NetworkConfigR\anetwork\x12$\n" +
 	"\tpublic_ip\x18\x03 \x01(\v2\a.api.IPR\bpublicIp\"@\n" +
 	"\x12AddMachineResponse\x12*\n" +
-	"\amachine\x18\x01 \x01(\v2\x10.api.MachineInfoR\amachine\"\xb4\x01\n" +
+	"\amachine\x18\x01 \x01(\v2\x10.api.MachineInfoR\amachine\"\xdd\x01\n" +
 	"\rMachineMember\x12*\n" +
 	"\amachine\x18\x01 \x01(\v2\x10.api.MachineInfoR\amachine\x128\n" +
-	"\x05state\x18\x02 \x01(\x0e2\".api.MachineMember.MembershipStateR\x05state\"=\n" +
+	"\x05state\x18\x02 \x01(\x0e2\".api.MachineMember.MembershipStateR\x05state\x12'\n" +
+	"\x05drain\x18\x03 \x01(\v2\x11.api.MachineDrainR\x05drain\"=\n" +
 	"\x0fMembershipState\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\x06\n" +
 	"\x02UP\x10\x01\x12\v\n" +
 	"\aSUSPECT\x10\x02\x12\b\n" +
-	"\x04DOWN\x10\x03\"F\n" +
+	"\x04DOWN\x10\x03\"\xc6\x01\n" +
+	"\fMachineDrain\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x120\n" +
+	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12D\n" +
+	"\x12stopped_containers\x18\x03 \x03(\v2\x15.api.DrainedContainerR\x11stoppedContainers\x12\x1f\n" +
+	"\vpaused_jobs\x18\x04 \x03(\tR\n" +
+	"pausedJobs\"w\n" +
+	"\x10DrainedContainer\x12\x1d\n" +
+	"\n" +
+	"service_id\x18\x01 \x01(\tR\tserviceId\x12!\n" +
+	"\fservice_name\x18\x02 \x01(\tR\vserviceName\x12!\n" +
+	"\fcontainer_id\x18\x03 \x01(\tR\vcontainerId\":\n" +
+	"\x19RemoveMachineDrainRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\"F\n" +
 	"\x14ListMachinesResponse\x12.\n" +
 	"\bmachines\x18\x01 \x03(\v2\x12.api.MachineMemberR\bmachines\"&\n" +
 	"\x14RemoveMachineRequest\x12\x0e\n" +
@@ -834,7 +1035,7 @@ const file_api_pb_cluster_proto_rawDesc = "" +
 	"\n" +
 	"cluster_id\x18\x02 \x01(\tR\tclusterId\x129\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xc1\x05\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xc8\x06\n" +
 	"\aCluster\x12=\n" +
 	"\n" +
 	"AddMachine\x12\x16.api.AddMachineRequest\x1a\x17.api.AddMachineResponse\x12A\n" +
@@ -848,7 +1049,9 @@ const file_api_pb_cluster_proto_rawDesc = "" +
 	"\n" +
 	"ConnectHub\x12\x16.api.ConnectHubRequest\x1a\x12.api.HubConnection\x12;\n" +
 	"\rDisconnectHub\x12\x16.google.protobuf.Empty\x1a\x12.api.HubConnection\x12B\n" +
-	"\x14InspectHubConnection\x12\x16.google.protobuf.Empty\x1a\x12.api.HubConnectionB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
+	"\x14InspectHubConnection\x12\x16.google.protobuf.Empty\x1a\x12.api.HubConnection\x127\n" +
+	"\x0fPutMachineDrain\x12\x11.api.MachineDrain\x1a\x11.api.MachineDrain\x12L\n" +
+	"\x12RemoveMachineDrain\x12\x1e.api.RemoveMachineDrainRequest\x1a\x16.google.protobuf.EmptyB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
 
 var (
 	file_api_pb_cluster_proto_rawDescOnce sync.Once
@@ -863,67 +1066,77 @@ func file_api_pb_cluster_proto_rawDescGZIP() []byte {
 }
 
 var file_api_pb_cluster_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_api_pb_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_api_pb_cluster_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_api_pb_cluster_proto_goTypes = []any{
 	(MachineMember_MembershipState)(0),  // 0: api.MachineMember.MembershipState
 	(DNSRecord_RecordType)(0),           // 1: api.DNSRecord.RecordType
 	(*AddMachineRequest)(nil),           // 2: api.AddMachineRequest
 	(*AddMachineResponse)(nil),          // 3: api.AddMachineResponse
 	(*MachineMember)(nil),               // 4: api.MachineMember
-	(*ListMachinesResponse)(nil),        // 5: api.ListMachinesResponse
-	(*RemoveMachineRequest)(nil),        // 6: api.RemoveMachineRequest
-	(*Domain)(nil),                      // 7: api.Domain
-	(*ReserveDomainRequest)(nil),        // 8: api.ReserveDomainRequest
-	(*SetDomainRequest)(nil),            // 9: api.SetDomainRequest
-	(*CreateDomainRecordsRequest)(nil),  // 10: api.CreateDomainRecordsRequest
-	(*CreateDomainRecordsResponse)(nil), // 11: api.CreateDomainRecordsResponse
-	(*DNSRecord)(nil),                   // 12: api.DNSRecord
-	(*ConnectHubRequest)(nil),           // 13: api.ConnectHubRequest
-	(*HubConnection)(nil),               // 14: api.HubConnection
-	(*NetworkConfig)(nil),               // 15: api.NetworkConfig
-	(*IP)(nil),                          // 16: api.IP
-	(*MachineInfo)(nil),                 // 17: api.MachineInfo
-	(*timestamppb.Timestamp)(nil),       // 18: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),               // 19: google.protobuf.Empty
+	(*MachineDrain)(nil),                // 5: api.MachineDrain
+	(*DrainedContainer)(nil),            // 6: api.DrainedContainer
+	(*RemoveMachineDrainRequest)(nil),   // 7: api.RemoveMachineDrainRequest
+	(*ListMachinesResponse)(nil),        // 8: api.ListMachinesResponse
+	(*RemoveMachineRequest)(nil),        // 9: api.RemoveMachineRequest
+	(*Domain)(nil),                      // 10: api.Domain
+	(*ReserveDomainRequest)(nil),        // 11: api.ReserveDomainRequest
+	(*SetDomainRequest)(nil),            // 12: api.SetDomainRequest
+	(*CreateDomainRecordsRequest)(nil),  // 13: api.CreateDomainRecordsRequest
+	(*CreateDomainRecordsResponse)(nil), // 14: api.CreateDomainRecordsResponse
+	(*DNSRecord)(nil),                   // 15: api.DNSRecord
+	(*ConnectHubRequest)(nil),           // 16: api.ConnectHubRequest
+	(*HubConnection)(nil),               // 17: api.HubConnection
+	(*NetworkConfig)(nil),               // 18: api.NetworkConfig
+	(*IP)(nil),                          // 19: api.IP
+	(*MachineInfo)(nil),                 // 20: api.MachineInfo
+	(*timestamppb.Timestamp)(nil),       // 21: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),               // 22: google.protobuf.Empty
 }
 var file_api_pb_cluster_proto_depIdxs = []int32{
-	15, // 0: api.AddMachineRequest.network:type_name -> api.NetworkConfig
-	16, // 1: api.AddMachineRequest.public_ip:type_name -> api.IP
-	17, // 2: api.AddMachineResponse.machine:type_name -> api.MachineInfo
-	17, // 3: api.MachineMember.machine:type_name -> api.MachineInfo
+	18, // 0: api.AddMachineRequest.network:type_name -> api.NetworkConfig
+	19, // 1: api.AddMachineRequest.public_ip:type_name -> api.IP
+	20, // 2: api.AddMachineResponse.machine:type_name -> api.MachineInfo
+	20, // 3: api.MachineMember.machine:type_name -> api.MachineInfo
 	0,  // 4: api.MachineMember.state:type_name -> api.MachineMember.MembershipState
-	4,  // 5: api.ListMachinesResponse.machines:type_name -> api.MachineMember
-	12, // 6: api.CreateDomainRecordsRequest.records:type_name -> api.DNSRecord
-	12, // 7: api.CreateDomainRecordsResponse.records:type_name -> api.DNSRecord
-	1,  // 8: api.DNSRecord.type:type_name -> api.DNSRecord.RecordType
-	18, // 9: api.HubConnection.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 10: api.Cluster.AddMachine:input_type -> api.AddMachineRequest
-	19, // 11: api.Cluster.ListMachines:input_type -> google.protobuf.Empty
-	6,  // 12: api.Cluster.RemoveMachine:input_type -> api.RemoveMachineRequest
-	8,  // 13: api.Cluster.ReserveDomain:input_type -> api.ReserveDomainRequest
-	9,  // 14: api.Cluster.SetDomain:input_type -> api.SetDomainRequest
-	19, // 15: api.Cluster.GetDomain:input_type -> google.protobuf.Empty
-	19, // 16: api.Cluster.ReleaseDomain:input_type -> google.protobuf.Empty
-	10, // 17: api.Cluster.CreateDomainRecords:input_type -> api.CreateDomainRecordsRequest
-	13, // 18: api.Cluster.ConnectHub:input_type -> api.ConnectHubRequest
-	19, // 19: api.Cluster.DisconnectHub:input_type -> google.protobuf.Empty
-	19, // 20: api.Cluster.InspectHubConnection:input_type -> google.protobuf.Empty
-	3,  // 21: api.Cluster.AddMachine:output_type -> api.AddMachineResponse
-	5,  // 22: api.Cluster.ListMachines:output_type -> api.ListMachinesResponse
-	19, // 23: api.Cluster.RemoveMachine:output_type -> google.protobuf.Empty
-	7,  // 24: api.Cluster.ReserveDomain:output_type -> api.Domain
-	19, // 25: api.Cluster.SetDomain:output_type -> google.protobuf.Empty
-	7,  // 26: api.Cluster.GetDomain:output_type -> api.Domain
-	7,  // 27: api.Cluster.ReleaseDomain:output_type -> api.Domain
-	11, // 28: api.Cluster.CreateDomainRecords:output_type -> api.CreateDomainRecordsResponse
-	14, // 29: api.Cluster.ConnectHub:output_type -> api.HubConnection
-	14, // 30: api.Cluster.DisconnectHub:output_type -> api.HubConnection
-	14, // 31: api.Cluster.InspectHubConnection:output_type -> api.HubConnection
-	21, // [21:32] is the sub-list for method output_type
-	10, // [10:21] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	5,  // 5: api.MachineMember.drain:type_name -> api.MachineDrain
+	21, // 6: api.MachineDrain.since:type_name -> google.protobuf.Timestamp
+	6,  // 7: api.MachineDrain.stopped_containers:type_name -> api.DrainedContainer
+	4,  // 8: api.ListMachinesResponse.machines:type_name -> api.MachineMember
+	15, // 9: api.CreateDomainRecordsRequest.records:type_name -> api.DNSRecord
+	15, // 10: api.CreateDomainRecordsResponse.records:type_name -> api.DNSRecord
+	1,  // 11: api.DNSRecord.type:type_name -> api.DNSRecord.RecordType
+	21, // 12: api.HubConnection.created_at:type_name -> google.protobuf.Timestamp
+	2,  // 13: api.Cluster.AddMachine:input_type -> api.AddMachineRequest
+	22, // 14: api.Cluster.ListMachines:input_type -> google.protobuf.Empty
+	9,  // 15: api.Cluster.RemoveMachine:input_type -> api.RemoveMachineRequest
+	11, // 16: api.Cluster.ReserveDomain:input_type -> api.ReserveDomainRequest
+	12, // 17: api.Cluster.SetDomain:input_type -> api.SetDomainRequest
+	22, // 18: api.Cluster.GetDomain:input_type -> google.protobuf.Empty
+	22, // 19: api.Cluster.ReleaseDomain:input_type -> google.protobuf.Empty
+	13, // 20: api.Cluster.CreateDomainRecords:input_type -> api.CreateDomainRecordsRequest
+	16, // 21: api.Cluster.ConnectHub:input_type -> api.ConnectHubRequest
+	22, // 22: api.Cluster.DisconnectHub:input_type -> google.protobuf.Empty
+	22, // 23: api.Cluster.InspectHubConnection:input_type -> google.protobuf.Empty
+	5,  // 24: api.Cluster.PutMachineDrain:input_type -> api.MachineDrain
+	7,  // 25: api.Cluster.RemoveMachineDrain:input_type -> api.RemoveMachineDrainRequest
+	3,  // 26: api.Cluster.AddMachine:output_type -> api.AddMachineResponse
+	8,  // 27: api.Cluster.ListMachines:output_type -> api.ListMachinesResponse
+	22, // 28: api.Cluster.RemoveMachine:output_type -> google.protobuf.Empty
+	10, // 29: api.Cluster.ReserveDomain:output_type -> api.Domain
+	22, // 30: api.Cluster.SetDomain:output_type -> google.protobuf.Empty
+	10, // 31: api.Cluster.GetDomain:output_type -> api.Domain
+	10, // 32: api.Cluster.ReleaseDomain:output_type -> api.Domain
+	14, // 33: api.Cluster.CreateDomainRecords:output_type -> api.CreateDomainRecordsResponse
+	17, // 34: api.Cluster.ConnectHub:output_type -> api.HubConnection
+	17, // 35: api.Cluster.DisconnectHub:output_type -> api.HubConnection
+	17, // 36: api.Cluster.InspectHubConnection:output_type -> api.HubConnection
+	5,  // 37: api.Cluster.PutMachineDrain:output_type -> api.MachineDrain
+	22, // 38: api.Cluster.RemoveMachineDrain:output_type -> google.protobuf.Empty
+	26, // [26:39] is the sub-list for method output_type
+	13, // [13:26] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_api_pb_cluster_proto_init() }
@@ -933,14 +1146,14 @@ func file_api_pb_cluster_proto_init() {
 	}
 	file_api_pb_common_proto_init()
 	file_api_pb_machine_proto_init()
-	file_api_pb_cluster_proto_msgTypes[5].OneofWrappers = []any{}
+	file_api_pb_cluster_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_cluster_proto_rawDesc), len(file_api_pb_cluster_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   13,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

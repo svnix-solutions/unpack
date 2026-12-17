@@ -105,9 +105,13 @@ func list(ctx context.Context, uncli *cli.CLI, output string) error {
 			dockerVersion = m.DockerVersion
 		}
 
+		state := capitalise(member.State.String())
+		if member.Drain != nil {
+			state += ", draining"
+		}
 		t.Row(
 			m.Name,
-			capitalise(member.State.String()),
+			state,
 			subnet.String(),
 			publicIP,
 			strings.Join(endpoints, tui.Faint.Render(", ")),
