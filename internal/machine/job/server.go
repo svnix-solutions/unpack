@@ -112,7 +112,7 @@ func (s *Server) removeLeftovers(ctx context.Context) {
 	}
 }
 
-// check starts this machine's due jobs, stops the runs of removed jobs, and forgets their state.
+// check starts this machine's due jobs, stops the runs of removed jobs, and forgets their state and runs.
 func (s *Server) check(ctx context.Context, machineID string) {
 	all, err := s.jobs.list(ctx)
 	if err != nil {
@@ -348,7 +348,7 @@ func (s *Server) alertIfSkippedTwice(ctx context.Context, j Job) {
 	if s.alerts == nil {
 		return
 	}
-	runs, err := s.runs.list(ctx, j.Name, 0, 3, false)
+	runs, err := s.runs.list(ctx, j.ID, "", 0, 3, false)
 	if err != nil || len(runs) < 2 || runs[0].Status != runSkipped || runs[1].Status != runSkipped ||
 		(len(runs) == 3 && runs[2].Status == runSkipped) {
 		return
@@ -433,7 +433,18 @@ func (s *Server) ListRuns(ctx context.Context, req *pb.ListJobRunsRequest) (*pb.
 	case limit > 500:
 		limit = 500
 	}
-	runs, err := s.runs.list(ctx, req.JobName, req.RunId, limit, req.Logs)
+	// A job's runs are its own: not those of an earlier job of the same name that was removed.
+	jobID := ""
+	if req.JobName != "" {
+		j, err := s.jobs.get(ctx, req.JobName)
+		switch {
+		case err == nil:
+			jobID = j.ID
+		case !errors.Is(err, store.ErrKeyNotFound):
+			return nil, status.Errorf(codes.Internal, "read job: %v", err)
+		}
+	}
+	runs, err := s.runs.list(ctx, jobID, req.JobName, req.RunId, limit, req.Logs)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list job runs: %v", err)
 	}
@@ -467,7 +478,7 @@ func (s *Server) RunJob(ctx context.Context, req *pb.RunJobRequest) (*pb.JobRun,
 	case <-ctx.Done():
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	runs, err := s.runs.list(ctx, "", a.runID, 1, false)
+	runs, err := s.runs.list(ctx, "", "", a.runID, 1, false)
 	if err != nil || len(runs) == 0 {
 		return nil, status.Errorf(codes.Internal, "read run: %v", err)
 	}
