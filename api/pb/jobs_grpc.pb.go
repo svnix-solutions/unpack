@@ -26,6 +26,7 @@ const (
 	Jobs_ListRuns_FullMethodName  = "/api.Jobs/ListRuns"
 	Jobs_RunJob_FullMethodName    = "/api.Jobs/RunJob"
 	Jobs_StopRun_FullMethodName   = "/api.Jobs/StopRun"
+	Jobs_PauseJob_FullMethodName  = "/api.Jobs/PauseJob"
 )
 
 // JobsClient is the client API for Jobs service.
@@ -49,6 +50,9 @@ type JobsClient interface {
 	RunJob(ctx context.Context, in *RunJobRequest, opts ...grpc.CallOption) (*JobRun, error)
 	// StopRun stops a job's run that's going. The run is recorded as stopped.
 	StopRun(ctx context.Context, in *StopJobRunRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// PauseJob pauses or unpauses a job. A paused job has no scheduled runs, Run now still works. Draining a machine
+	// pauses the jobs that can't move. Storing the job again keeps it paused.
+	PauseJob(ctx context.Context, in *PauseJobRequest, opts ...grpc.CallOption) (*Job, error)
 }
 
 type jobsClient struct {
@@ -119,6 +123,16 @@ func (c *jobsClient) StopRun(ctx context.Context, in *StopJobRunRequest, opts ..
 	return out, nil
 }
 
+func (c *jobsClient) PauseJob(ctx context.Context, in *PauseJobRequest, opts ...grpc.CallOption) (*Job, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Job)
+	err := c.cc.Invoke(ctx, Jobs_PauseJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // JobsServer is the server API for Jobs service.
 // All implementations must embed UnimplementedJobsServer
 // for forward compatibility.
@@ -140,6 +154,9 @@ type JobsServer interface {
 	RunJob(context.Context, *RunJobRequest) (*JobRun, error)
 	// StopRun stops a job's run that's going. The run is recorded as stopped.
 	StopRun(context.Context, *StopJobRunRequest) (*emptypb.Empty, error)
+	// PauseJob pauses or unpauses a job. A paused job has no scheduled runs, Run now still works. Draining a machine
+	// pauses the jobs that can't move. Storing the job again keeps it paused.
+	PauseJob(context.Context, *PauseJobRequest) (*Job, error)
 	mustEmbedUnimplementedJobsServer()
 }
 
@@ -167,6 +184,9 @@ func (UnimplementedJobsServer) RunJob(context.Context, *RunJobRequest) (*JobRun,
 }
 func (UnimplementedJobsServer) StopRun(context.Context, *StopJobRunRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method StopRun not implemented")
+}
+func (UnimplementedJobsServer) PauseJob(context.Context, *PauseJobRequest) (*Job, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PauseJob not implemented")
 }
 func (UnimplementedJobsServer) mustEmbedUnimplementedJobsServer() {}
 func (UnimplementedJobsServer) testEmbeddedByValue()              {}
@@ -297,6 +317,24 @@ func _Jobs_StopRun_Handler(srv interface{}, ctx context.Context, dec func(interf
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Jobs_PauseJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PauseJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(JobsServer).PauseJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Jobs_PauseJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(JobsServer).PauseJob(ctx, req.(*PauseJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Jobs_ServiceDesc is the grpc.ServiceDesc for Jobs service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -327,6 +365,10 @@ var Jobs_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StopRun",
 			Handler:    _Jobs_StopRun_Handler,
+		},
+		{
+			MethodName: "PauseJob",
+			Handler:    _Jobs_PauseJob_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

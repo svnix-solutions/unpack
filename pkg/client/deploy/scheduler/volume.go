@@ -148,6 +148,10 @@ func (s *VolumeScheduler) Schedule() (map[string][]api.VolumeSpec, error) {
 				fmt.Sprintf("'%s'", volumeName))
 			newEligibleMachines := serviceEligibleMachines[serviceName].Intersect(volumeMachines)
 			if newEligibleMachines.Cardinality() == 0 {
+				if draining := s.state.DrainingNames(volumeMachines.ToSlice()); len(draining) > 0 {
+					return nil, fmt.Errorf("service '%s' needs volume '%s', which is on draining %s. Resume it "+
+						"first with 'unpack machine resume'", serviceName, volumeName, strings.Join(draining, ", "))
+				}
 				volumes := strings.Join(quotedServiceVolumes[serviceName], ", ")
 				return nil, fmt.Errorf("unable to find a machine that satisfies service '%s' "+
 					"placement constraints and has all required volumes: %s", serviceName, volumes)

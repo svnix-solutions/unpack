@@ -252,14 +252,25 @@ func (s *RollingStrategy) planGlobal(svc *api.Service, spec api.ServiceSpec) (Se
 		}
 	}
 
+	// A global service keeps its containers on draining machines, and gets no new ones there.
 	sched := scheduler.NewServiceScheduler(s.state, spec)
-	availableMachines, err := sched.EligibleMachines()
+	availableMachines, err := sched.SatisfyingMachines()
 	if err != nil {
+		return plan, err
+	}
+	if !slices.ContainsFunc(availableMachines, func(m *scheduler.Machine) bool {
+		return !m.Draining || len(containersOnMachine[m.Info.Id]) > 0
+	}) {
+		// Only draining machines without its containers: the scheduler's error names them.
+		_, err = sched.EligibleMachines()
 		return plan, err
 	}
 
 	for _, m := range availableMachines {
 		containers := containersOnMachine[m.Info.Id]
+		if m.Draining && len(containers) == 0 {
+			continue
+		}
 		ops, err := reconcileGlobalContainer(
 			containers,
 			spec,

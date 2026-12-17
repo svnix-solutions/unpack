@@ -33,6 +33,8 @@ type Job struct {
 	MachineID string          `json:"machine_id"`
 	Spec      api.ServiceSpec `json:"spec"`
 	Updated   time.Time       `json:"updated"`
+	// Paused jobs have no scheduled runs. Storing a job again keeps it.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // validate checks a job before it's stored.
@@ -100,6 +102,7 @@ func (js jobs) put(ctx context.Context, j Job, now time.Time, newID func() (stri
 	switch {
 	case err == nil:
 		j.ID = old.ID
+		j.Paused = old.Paused
 	case errors.Is(err, store.ErrKeyNotFound):
 		if j.ID, err = newID(); err != nil {
 			return Job{}, err
@@ -108,6 +111,26 @@ func (js jobs) put(ctx context.Context, j Job, now time.Time, newID func() (stri
 		return Job{}, err
 	}
 	j.Updated = now.UTC().Truncate(time.Second)
+	b, err := json.Marshal(j)
+	if err != nil {
+		return Job{}, err
+	}
+	return j, js.s.Put(ctx, jobsPrefix+j.Name, b)
+}
+
+// setPaused pauses or unpauses a job. Unpausing counts as a change, so the runs missed while paused aren't caught up.
+func (js jobs) setPaused(ctx context.Context, name string, paused bool, now time.Time) (Job, error) {
+	j, err := js.get(ctx, name)
+	if err != nil {
+		return Job{}, err
+	}
+	if j.Paused == paused {
+		return j, nil
+	}
+	j.Paused = paused
+	if !paused {
+		j.Updated = now.UTC().Truncate(time.Second)
+	}
 	b, err := json.Marshal(j)
 	if err != nil {
 		return Job{}, err

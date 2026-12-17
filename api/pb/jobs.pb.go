@@ -103,7 +103,9 @@ type Job struct {
 	// The job's api.ServiceSpec as JSON, with its Job (schedule) set.
 	Spec []byte `protobuf:"bytes,4,opt,name=spec,proto3" json:"spec,omitempty"`
 	// When it was last stored. Times up to it are never due: changing a job doesn't make it catch up.
-	Updated       *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=updated,proto3" json:"updated,omitempty"`
+	Updated *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=updated,proto3" json:"updated,omitempty"`
+	// Paused jobs have no scheduled runs. Set with PauseJob; PutJob ignores it.
+	Paused        bool `protobuf:"varint,6,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -173,6 +175,65 @@ func (x *Job) GetUpdated() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Job) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+type PauseJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Paused        bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PauseJobRequest) Reset() {
+	*x = PauseJobRequest{}
+	mi := &file_api_pb_jobs_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PauseJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PauseJobRequest) ProtoMessage() {}
+
+func (x *PauseJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_pb_jobs_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PauseJobRequest.ProtoReflect.Descriptor instead.
+func (*PauseJobRequest) Descriptor() ([]byte, []int) {
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PauseJobRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PauseJobRequest) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
 type ListJobsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Jobs          []*Job                 `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
@@ -182,7 +243,7 @@ type ListJobsResponse struct {
 
 func (x *ListJobsResponse) Reset() {
 	*x = ListJobsResponse{}
-	mi := &file_api_pb_jobs_proto_msgTypes[1]
+	mi := &file_api_pb_jobs_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -194,7 +255,7 @@ func (x *ListJobsResponse) String() string {
 func (*ListJobsResponse) ProtoMessage() {}
 
 func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[1]
+	mi := &file_api_pb_jobs_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -207,7 +268,7 @@ func (x *ListJobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobsResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{1}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ListJobsResponse) GetJobs() []*Job {
@@ -226,7 +287,7 @@ type RemoveJobRequest struct {
 
 func (x *RemoveJobRequest) Reset() {
 	*x = RemoveJobRequest{}
-	mi := &file_api_pb_jobs_proto_msgTypes[2]
+	mi := &file_api_pb_jobs_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -238,7 +299,7 @@ func (x *RemoveJobRequest) String() string {
 func (*RemoveJobRequest) ProtoMessage() {}
 
 func (x *RemoveJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[2]
+	mi := &file_api_pb_jobs_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -251,7 +312,7 @@ func (x *RemoveJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveJobRequest.ProtoReflect.Descriptor instead.
 func (*RemoveJobRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{2}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RemoveJobRequest) GetName() string {
@@ -289,7 +350,7 @@ type JobRun struct {
 
 func (x *JobRun) Reset() {
 	*x = JobRun{}
-	mi := &file_api_pb_jobs_proto_msgTypes[3]
+	mi := &file_api_pb_jobs_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -301,7 +362,7 @@ func (x *JobRun) String() string {
 func (*JobRun) ProtoMessage() {}
 
 func (x *JobRun) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[3]
+	mi := &file_api_pb_jobs_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -314,7 +375,7 @@ func (x *JobRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobRun.ProtoReflect.Descriptor instead.
 func (*JobRun) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{3}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *JobRun) GetId() int64 {
@@ -424,7 +485,7 @@ type ListJobRunsRequest struct {
 
 func (x *ListJobRunsRequest) Reset() {
 	*x = ListJobRunsRequest{}
-	mi := &file_api_pb_jobs_proto_msgTypes[4]
+	mi := &file_api_pb_jobs_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -436,7 +497,7 @@ func (x *ListJobRunsRequest) String() string {
 func (*ListJobRunsRequest) ProtoMessage() {}
 
 func (x *ListJobRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[4]
+	mi := &file_api_pb_jobs_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -449,7 +510,7 @@ func (x *ListJobRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListJobRunsRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{4}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListJobRunsRequest) GetJobName() string {
@@ -489,7 +550,7 @@ type ListJobRunsResponse struct {
 
 func (x *ListJobRunsResponse) Reset() {
 	*x = ListJobRunsResponse{}
-	mi := &file_api_pb_jobs_proto_msgTypes[5]
+	mi := &file_api_pb_jobs_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -501,7 +562,7 @@ func (x *ListJobRunsResponse) String() string {
 func (*ListJobRunsResponse) ProtoMessage() {}
 
 func (x *ListJobRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[5]
+	mi := &file_api_pb_jobs_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -514,7 +575,7 @@ func (x *ListJobRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListJobRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListJobRunsResponse) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{5}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListJobRunsResponse) GetRuns() []*JobRun {
@@ -533,7 +594,7 @@ type RunJobRequest struct {
 
 func (x *RunJobRequest) Reset() {
 	*x = RunJobRequest{}
-	mi := &file_api_pb_jobs_proto_msgTypes[6]
+	mi := &file_api_pb_jobs_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -545,7 +606,7 @@ func (x *RunJobRequest) String() string {
 func (*RunJobRequest) ProtoMessage() {}
 
 func (x *RunJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[6]
+	mi := &file_api_pb_jobs_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -558,7 +619,7 @@ func (x *RunJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunJobRequest.ProtoReflect.Descriptor instead.
 func (*RunJobRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{6}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RunJobRequest) GetJobName() string {
@@ -577,7 +638,7 @@ type StopJobRunRequest struct {
 
 func (x *StopJobRunRequest) Reset() {
 	*x = StopJobRunRequest{}
-	mi := &file_api_pb_jobs_proto_msgTypes[7]
+	mi := &file_api_pb_jobs_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -589,7 +650,7 @@ func (x *StopJobRunRequest) String() string {
 func (*StopJobRunRequest) ProtoMessage() {}
 
 func (x *StopJobRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_pb_jobs_proto_msgTypes[7]
+	mi := &file_api_pb_jobs_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -602,7 +663,7 @@ func (x *StopJobRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopJobRunRequest.ProtoReflect.Descriptor instead.
 func (*StopJobRunRequest) Descriptor() ([]byte, []int) {
-	return file_api_pb_jobs_proto_rawDescGZIP(), []int{7}
+	return file_api_pb_jobs_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StopJobRunRequest) GetJobName() string {
@@ -616,14 +677,18 @@ var File_api_pb_jobs_proto protoreflect.FileDescriptor
 
 const file_api_pb_jobs_proto_rawDesc = "" +
 	"\n" +
-	"\x11api/pb/jobs.proto\x12\x03api\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x92\x01\n" +
+	"\x11api/pb/jobs.proto\x12\x03api\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xaa\x01\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x03 \x01(\tR\tmachineId\x12\x12\n" +
 	"\x04spec\x18\x04 \x01(\fR\x04spec\x124\n" +
-	"\aupdated\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\"0\n" +
+	"\aupdated\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\x12\x16\n" +
+	"\x06paused\x18\x06 \x01(\bR\x06paused\"=\n" +
+	"\x0fPauseJobRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06paused\"0\n" +
 	"\x10ListJobsResponse\x12\x1c\n" +
 	"\x04jobs\x18\x01 \x03(\v2\b.api.JobR\x04jobs\"&\n" +
 	"\x10RemoveJobRequest\x12\x12\n" +
@@ -662,14 +727,15 @@ const file_api_pb_jobs_proto_rawDesc = "" +
 	"\x0fJOB_RUN_SKIPPED\x10\x04\x12\x15\n" +
 	"\x11JOB_RUN_TIMED_OUT\x10\x05\x12\x17\n" +
 	"\x13JOB_RUN_INTERRUPTED\x10\x06\x12\x13\n" +
-	"\x0fJOB_RUN_STOPPED\x10\a2\xc0\x02\n" +
+	"\x0fJOB_RUN_STOPPED\x10\a2\xec\x02\n" +
 	"\x04Jobs\x12\x1c\n" +
 	"\x06PutJob\x12\b.api.Job\x1a\b.api.Job\x129\n" +
 	"\bListJobs\x12\x16.google.protobuf.Empty\x1a\x15.api.ListJobsResponse\x12:\n" +
 	"\tRemoveJob\x12\x15.api.RemoveJobRequest\x1a\x16.google.protobuf.Empty\x12=\n" +
 	"\bListRuns\x12\x17.api.ListJobRunsRequest\x1a\x18.api.ListJobRunsResponse\x12)\n" +
 	"\x06RunJob\x12\x12.api.RunJobRequest\x1a\v.api.JobRun\x129\n" +
-	"\aStopRun\x12\x16.api.StopJobRunRequest\x1a\x16.google.protobuf.EmptyB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
+	"\aStopRun\x12\x16.api.StopJobRunRequest\x1a\x16.google.protobuf.Empty\x12*\n" +
+	"\bPauseJob\x12\x14.api.PauseJobRequest\x1a\b.api.JobB&Z$github.com/psviderski/uncloud/api/pbb\x06proto3"
 
 var (
 	file_api_pb_jobs_proto_rawDescOnce sync.Once
@@ -684,42 +750,45 @@ func file_api_pb_jobs_proto_rawDescGZIP() []byte {
 }
 
 var file_api_pb_jobs_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_pb_jobs_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_api_pb_jobs_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_api_pb_jobs_proto_goTypes = []any{
 	(JobRunStatus)(0),             // 0: api.JobRunStatus
 	(*Job)(nil),                   // 1: api.Job
-	(*ListJobsResponse)(nil),      // 2: api.ListJobsResponse
-	(*RemoveJobRequest)(nil),      // 3: api.RemoveJobRequest
-	(*JobRun)(nil),                // 4: api.JobRun
-	(*ListJobRunsRequest)(nil),    // 5: api.ListJobRunsRequest
-	(*ListJobRunsResponse)(nil),   // 6: api.ListJobRunsResponse
-	(*RunJobRequest)(nil),         // 7: api.RunJobRequest
-	(*StopJobRunRequest)(nil),     // 8: api.StopJobRunRequest
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),         // 10: google.protobuf.Empty
+	(*PauseJobRequest)(nil),       // 2: api.PauseJobRequest
+	(*ListJobsResponse)(nil),      // 3: api.ListJobsResponse
+	(*RemoveJobRequest)(nil),      // 4: api.RemoveJobRequest
+	(*JobRun)(nil),                // 5: api.JobRun
+	(*ListJobRunsRequest)(nil),    // 6: api.ListJobRunsRequest
+	(*ListJobRunsResponse)(nil),   // 7: api.ListJobRunsResponse
+	(*RunJobRequest)(nil),         // 8: api.RunJobRequest
+	(*StopJobRunRequest)(nil),     // 9: api.StopJobRunRequest
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),         // 11: google.protobuf.Empty
 }
 var file_api_pb_jobs_proto_depIdxs = []int32{
-	9,  // 0: api.Job.updated:type_name -> google.protobuf.Timestamp
+	10, // 0: api.Job.updated:type_name -> google.protobuf.Timestamp
 	1,  // 1: api.ListJobsResponse.jobs:type_name -> api.Job
-	9,  // 2: api.JobRun.due:type_name -> google.protobuf.Timestamp
-	9,  // 3: api.JobRun.started:type_name -> google.protobuf.Timestamp
-	9,  // 4: api.JobRun.finished:type_name -> google.protobuf.Timestamp
+	10, // 2: api.JobRun.due:type_name -> google.protobuf.Timestamp
+	10, // 3: api.JobRun.started:type_name -> google.protobuf.Timestamp
+	10, // 4: api.JobRun.finished:type_name -> google.protobuf.Timestamp
 	0,  // 5: api.JobRun.status:type_name -> api.JobRunStatus
-	4,  // 6: api.ListJobRunsResponse.runs:type_name -> api.JobRun
+	5,  // 6: api.ListJobRunsResponse.runs:type_name -> api.JobRun
 	1,  // 7: api.Jobs.PutJob:input_type -> api.Job
-	10, // 8: api.Jobs.ListJobs:input_type -> google.protobuf.Empty
-	3,  // 9: api.Jobs.RemoveJob:input_type -> api.RemoveJobRequest
-	5,  // 10: api.Jobs.ListRuns:input_type -> api.ListJobRunsRequest
-	7,  // 11: api.Jobs.RunJob:input_type -> api.RunJobRequest
-	8,  // 12: api.Jobs.StopRun:input_type -> api.StopJobRunRequest
-	1,  // 13: api.Jobs.PutJob:output_type -> api.Job
-	2,  // 14: api.Jobs.ListJobs:output_type -> api.ListJobsResponse
-	10, // 15: api.Jobs.RemoveJob:output_type -> google.protobuf.Empty
-	6,  // 16: api.Jobs.ListRuns:output_type -> api.ListJobRunsResponse
-	4,  // 17: api.Jobs.RunJob:output_type -> api.JobRun
-	10, // 18: api.Jobs.StopRun:output_type -> google.protobuf.Empty
-	13, // [13:19] is the sub-list for method output_type
-	7,  // [7:13] is the sub-list for method input_type
+	11, // 8: api.Jobs.ListJobs:input_type -> google.protobuf.Empty
+	4,  // 9: api.Jobs.RemoveJob:input_type -> api.RemoveJobRequest
+	6,  // 10: api.Jobs.ListRuns:input_type -> api.ListJobRunsRequest
+	8,  // 11: api.Jobs.RunJob:input_type -> api.RunJobRequest
+	9,  // 12: api.Jobs.StopRun:input_type -> api.StopJobRunRequest
+	2,  // 13: api.Jobs.PauseJob:input_type -> api.PauseJobRequest
+	1,  // 14: api.Jobs.PutJob:output_type -> api.Job
+	3,  // 15: api.Jobs.ListJobs:output_type -> api.ListJobsResponse
+	11, // 16: api.Jobs.RemoveJob:output_type -> google.protobuf.Empty
+	7,  // 17: api.Jobs.ListRuns:output_type -> api.ListJobRunsResponse
+	5,  // 18: api.Jobs.RunJob:output_type -> api.JobRun
+	11, // 19: api.Jobs.StopRun:output_type -> google.protobuf.Empty
+	1,  // 20: api.Jobs.PauseJob:output_type -> api.Job
+	14, // [14:21] is the sub-list for method output_type
+	7,  // [7:14] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -736,7 +805,7 @@ func file_api_pb_jobs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_pb_jobs_proto_rawDesc), len(file_api_pb_jobs_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

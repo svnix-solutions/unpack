@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/svnix-solutions/unpack/api/pb"
 )
@@ -80,6 +81,8 @@ type MachineMember struct {
 	Arch          string
 	OSPrettyName  string
 	KernelVersion string
+	// DrainingSince is set while the machine is draining: deploys place nothing new on it.
+	DrainingSince *time.Time `json:",omitempty"`
 }
 
 // MachineNetwork describes a machine's WireGuard network configuration.
@@ -103,6 +106,10 @@ func machineMemberFromProto(pbMember *pb.MachineMember) MachineMember {
 		Arch:          m.Arch,
 		OSPrettyName:  m.OsPrettyName,
 		KernelVersion: m.KernelVersion,
+	}
+	if pbMember.Drain != nil {
+		since := pbMember.Drain.Since.AsTime()
+		member.DrainingSince = &since
 	}
 
 	if m.PublicIp != nil {

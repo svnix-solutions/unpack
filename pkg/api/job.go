@@ -22,6 +22,8 @@ type Job struct {
 	MachineID string
 	Spec      ServiceSpec
 	Updated   time.Time
+	// Paused jobs have no scheduled runs: draining their machine paused them.
+	Paused bool `json:",omitempty"`
 }
 
 // JobSpec says when a scheduled job runs, and for how long.

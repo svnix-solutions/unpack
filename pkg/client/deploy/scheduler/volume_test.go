@@ -1225,3 +1225,27 @@ func TestVolumeScheduler_Schedule(t *testing.T) {
 		})
 	}
 }
+
+func TestVolumeScheduler_VolumeOnDrainingMachine(t *testing.T) {
+	t.Parallel()
+	spec := api.ServiceSpec{
+		Name: "db",
+		Container: api.ContainerSpec{Image: "postgres",
+			VolumeMounts: []api.VolumeMount{{VolumeName: "data", ContainerPath: "/data"}}},
+		Volumes: []api.VolumeSpec{{Name: "data", Type: api.VolumeTypeVolume}},
+	}
+	state := &ClusterState{Machines: []*Machine{
+		{Info: &pb.MachineInfo{Id: "m-1", Name: "node-1"}, Draining: true, Volumes: []volume.Volume{{Name: "data"}}},
+		{Info: &pb.MachineInfo{Id: "m-2", Name: "node-2"}},
+	}}
+	s, err := NewVolumeScheduler(state, []api.ServiceSpec{spec})
+	require.NoError(t, err)
+	_, err = s.Schedule()
+	require.ErrorContains(t, err, "service 'db' needs volume 'data', which is on draining node-1")
+
+	state.Machines[0].Draining = false
+	s, err = NewVolumeScheduler(state, []api.ServiceSpec{spec})
+	require.NoError(t, err)
+	_, err = s.Schedule()
+	require.NoError(t, err)
+}

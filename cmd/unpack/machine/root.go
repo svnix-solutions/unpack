@@ -12,10 +12,12 @@ func NewRootCommand() *cobra.Command {
 	}
 	cmd.AddCommand(
 		NewAddCommand(),
+		NewDrainCommand(),
 		NewInitCommand(),
 		NewListCommand(),
 		NewLogsCommand(),
 		NewRenameCommand(),
+		NewResumeCommand(),
 		NewRmCommand(),
 		NewRTTCommand(),
 		NewUpdateCommand(),

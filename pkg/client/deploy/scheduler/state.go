@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/docker/docker/api/types/volume"
 	"github.com/svnix-solutions/unpack/api/pb"
@@ -15,7 +16,10 @@ type ClusterState struct {
 }
 
 type Machine struct {
-	Info             *pb.MachineInfo
+	Info *pb.MachineInfo
+	// Draining machines take no new containers, jobs or volumes. Containers of global services that are already
+	// there stay.
+	Draining         bool
 	Volumes          []volume.Volume
 	ScheduledVolumes []api.VolumeSpec
 }
@@ -41,7 +45,8 @@ func InspectClusterState(ctx context.Context, cli Client) (*ClusterState, error)
 	var machines []*Machine
 	for _, m := range machineMembers {
 		machine := &Machine{
-			Info: m.Machine,
+			Info:     m.Machine,
+			Draining: m.Drain != nil,
 		}
 
 		for _, v := range volumes {
@@ -66,6 +71,18 @@ func (s *ClusterState) Machine(nameOrID string) (*Machine, bool) {
 		}
 	}
 	return nil, false
+}
+
+// DrainingNames returns the names of the draining machines among the given IDs, sorted.
+func (s *ClusterState) DrainingNames(ids []string) []string {
+	var names []string
+	for _, m := range s.Machines {
+		if m.Draining && slices.Contains(ids, m.Info.Id) {
+			names = append(names, m.Info.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // MachineName returns the machine name by ID from the cluster state. If the id is not found, ("", false) is returned.

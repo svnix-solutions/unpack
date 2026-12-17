@@ -31,6 +31,8 @@ const (
 	Cluster_ConnectHub_FullMethodName           = "/api.Cluster/ConnectHub"
 	Cluster_DisconnectHub_FullMethodName        = "/api.Cluster/DisconnectHub"
 	Cluster_InspectHubConnection_FullMethodName = "/api.Cluster/InspectHubConnection"
+	Cluster_PutMachineDrain_FullMethodName      = "/api.Cluster/PutMachineDrain"
+	Cluster_RemoveMachineDrain_FullMethodName   = "/api.Cluster/RemoveMachineDrain"
 )
 
 // ClusterClient is the client API for Cluster service.
@@ -54,6 +56,12 @@ type ClusterClient interface {
 	// InspectHubConnection returns the connection of the cluster to Hub. Fails with NotFound if the cluster isn't
 	// connected.
 	InspectHubConnection(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*HubConnection, error)
+	// PutMachineDrain marks a machine as draining, or updates its drain record. Deploys place no new containers or jobs
+	// on a draining machine. The record keeps what the drain stopped, so resuming can start it again. Works while the
+	// machine itself is down.
+	PutMachineDrain(ctx context.Context, in *MachineDrain, opts ...grpc.CallOption) (*MachineDrain, error)
+	// RemoveMachineDrain makes a machine active again. Fails with NotFound if it isn't draining.
+	RemoveMachineDrain(ctx context.Context, in *RemoveMachineDrainRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type clusterClient struct {
@@ -174,6 +182,26 @@ func (c *clusterClient) InspectHubConnection(ctx context.Context, in *emptypb.Em
 	return out, nil
 }
 
+func (c *clusterClient) PutMachineDrain(ctx context.Context, in *MachineDrain, opts ...grpc.CallOption) (*MachineDrain, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MachineDrain)
+	err := c.cc.Invoke(ctx, Cluster_PutMachineDrain_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterClient) RemoveMachineDrain(ctx context.Context, in *RemoveMachineDrainRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Cluster_RemoveMachineDrain_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClusterServer is the server API for Cluster service.
 // All implementations must embed UnimplementedClusterServer
 // for forward compatibility.
@@ -195,6 +223,12 @@ type ClusterServer interface {
 	// InspectHubConnection returns the connection of the cluster to Hub. Fails with NotFound if the cluster isn't
 	// connected.
 	InspectHubConnection(context.Context, *emptypb.Empty) (*HubConnection, error)
+	// PutMachineDrain marks a machine as draining, or updates its drain record. Deploys place no new containers or jobs
+	// on a draining machine. The record keeps what the drain stopped, so resuming can start it again. Works while the
+	// machine itself is down.
+	PutMachineDrain(context.Context, *MachineDrain) (*MachineDrain, error)
+	// RemoveMachineDrain makes a machine active again. Fails with NotFound if it isn't draining.
+	RemoveMachineDrain(context.Context, *RemoveMachineDrainRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedClusterServer()
 }
 
@@ -237,6 +271,12 @@ func (UnimplementedClusterServer) DisconnectHub(context.Context, *emptypb.Empty)
 }
 func (UnimplementedClusterServer) InspectHubConnection(context.Context, *emptypb.Empty) (*HubConnection, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method InspectHubConnection not implemented")
+}
+func (UnimplementedClusterServer) PutMachineDrain(context.Context, *MachineDrain) (*MachineDrain, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PutMachineDrain not implemented")
+}
+func (UnimplementedClusterServer) RemoveMachineDrain(context.Context, *RemoveMachineDrainRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoveMachineDrain not implemented")
 }
 func (UnimplementedClusterServer) mustEmbedUnimplementedClusterServer() {}
 func (UnimplementedClusterServer) testEmbeddedByValue()                 {}
@@ -457,6 +497,42 @@ func _Cluster_InspectHubConnection_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Cluster_PutMachineDrain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MachineDrain)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServer).PutMachineDrain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Cluster_PutMachineDrain_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServer).PutMachineDrain(ctx, req.(*MachineDrain))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Cluster_RemoveMachineDrain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveMachineDrainRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServer).RemoveMachineDrain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Cluster_RemoveMachineDrain_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServer).RemoveMachineDrain(ctx, req.(*RemoveMachineDrainRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Cluster_ServiceDesc is the grpc.ServiceDesc for Cluster service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -507,6 +583,14 @@ var Cluster_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InspectHubConnection",
 			Handler:    _Cluster_InspectHubConnection_Handler,
+		},
+		{
+			MethodName: "PutMachineDrain",
+			Handler:    _Cluster_PutMachineDrain_Handler,
+		},
+		{
+			MethodName: "RemoveMachineDrain",
+			Handler:    _Cluster_RemoveMachineDrain_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -32,6 +32,10 @@ type Cluster struct {
 	// ready is closed when the cluster controller has finished starting all components
 	// and the machine is ready to serve cluster requests.
 	ready <-chan struct{}
+
+	// drainStore overrides the cluster store's keyspace for drain records, in tests.
+	drainStore drainStore
+	now        func() time.Time
 }
 
 func NewCluster(store *store.Store, corroAdmin *corrosion.AdminClient, initialised, ready <-chan struct{}) *Cluster {
@@ -40,6 +44,7 @@ func NewCluster(store *store.Store, corroAdmin *corrosion.AdminClient, initialis
 		corroAdmin:  corroAdmin,
 		initialised: initialised,
 		ready:       ready,
+		now:         time.Now,
 	}
 }
 
@@ -217,6 +222,7 @@ func (c *Cluster) ListMachines(ctx context.Context, _ *emptypb.Empty) (*pb.ListM
 		return nil, status.Errorf(codes.Internal, "get cluster membership states: %v", err)
 	}
 
+	drains := c.machineDrains(ctx)
 	members := make([]*pb.MachineMember, len(machines))
 	for i, m := range machines {
 		// If the machine is not in the cluster membership states or its state is not ALIVE or SUSPECT, it is DOWN.
@@ -241,6 +247,7 @@ func (c *Cluster) ListMachines(ctx context.Context, _ *emptypb.Empty) (*pb.ListM
 		members[i] = &pb.MachineMember{
 			Machine: m,
 			State:   state,
+			Drain:   drains[m.Id],
 		}
 	}
 
@@ -270,6 +277,7 @@ func (c *Cluster) RemoveMachine(ctx context.Context, req *pb.RemoveMachineReques
 		}
 		return nil, status.Errorf(codes.Internal, "delete machine from store: %v", err)
 	}
+	c.deleteDrain(ctx, req.Id)
 	slog.Info("Machine removed from the cluster.", "id", req.Id)
 
 	return &emptypb.Empty{}, nil
