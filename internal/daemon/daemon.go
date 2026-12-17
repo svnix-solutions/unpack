@@ -18,7 +18,8 @@ type Daemon struct {
 	machine *machine.Machine
 }
 
-func New(dataDir string) (*Daemon, error) {
+// New returns the daemon. releaseURL is where upgrades find unpackd releases; empty means the default.
+func New(dataDir, releaseURL string) (*Daemon, error) {
 	listeners, err := activation.ListenersWithNames()
 	if err != nil {
 		return nil, fmt.Errorf("get systemd-activated sockets: %w", err)
@@ -36,6 +37,7 @@ func New(dataDir string) (*Daemon, error) {
 		DataDir:            dataDir,
 		ClusterAPISockPath: machine.DefaultClusterAPISockPath,
 		ClusterAPIListener: listener,
+		ReleaseURL:         releaseURL,
 	}
 	mach, err := machine.NewMachine(config)
 	if err != nil {

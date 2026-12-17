@@ -8,7 +8,8 @@
 # runs scheduled jobs from a Compose file, drains a machine and resumes it, sends alerts to a webhook and by email, stores secrets sealed with the cluster key and gives them to a service,
 # gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
 # provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
-# checks the registry lockdown, join keys and shutdown.
+# checks the registry lockdown, join keys and shutdown, and upgrades unpackd from a local release server, rolling back
+# a release that doesn't start.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,6 +56,8 @@ done
 wait
 EDGE=$(sh_ $EDGE_VM "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1")
 echo "edge IP: $EDGE"
+# Upgrades find releases on a server on the edge VM, which section 9 starts.
+RELEASES="http://$EDGE:8790"
 
 echo "== 2. Copy binaries and tests"
 # The Caddy recipe for step 6j comes from a checkout of svnix-solutions/unpack-apps next to this repo, or UNPACK_APPS.
@@ -75,7 +78,7 @@ check "join e2e: 12 scenarios pass and the script exits" test "$(grep -c ^PASS "
 check "join e2e: no join server left running" sh_ $EDGE_VM '! pgrep -f "^/tmp/unpack/out/bin/unpackd join serve" >/dev/null'
 
 echo "== 4. Smoke test (real daemon, one machine)"
-sh_ $EDGE_VM 'cd /tmp/unpack && sg docker -c "bash test/smoke.sh /tmp/unpack/out/bin"' >"$S/smoke.log" 2>&1
+sh_ $EDGE_VM "cd /tmp/unpack && sg docker -c 'RELEASE_URL=$RELEASES bash test/smoke.sh /tmp/unpack/out/bin'" >"$S/smoke.log" 2>&1
 check "smoke test: DNS, app and registry lockdown" grep -q "SMOKE OK" "$S/smoke.log"
 
 echo "== 5. Join service and two real nodes"
@@ -88,11 +91,11 @@ for vm in $NODE_VMS; do
   n=$((n + 1))
   limactl copy "$EDGE_VM:/tmp/join-$n" "$S/join-$n"
   limactl copy "$S/join-$n" "$vm:/tmp/join"
-  sh_ "$vm" 'sudo install /tmp/unpack/out/bin/unpack /tmp/unpack/out/bin/unpackd /usr/local/bin/
+  sh_ "$vm" "sudo install /tmp/unpack/out/bin/unpack /tmp/unpack/out/bin/unpackd /usr/local/bin/
     sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin --user-group unpack
     sudo install -D -m 600 /tmp/join /etc/unpack/join
-    sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd >/dev/null
-    sudo timeout 300 unpackd join agent' >"$S/agent-$vm.log" 2>&1 &
+    sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd --release-url $RELEASES >/dev/null
+    sudo timeout 300 unpackd join agent" >"$S/agent-$vm.log" 2>&1 &
 done
 wait
 # Both nodes join at once, so a node can be ready before the other has joined: it sees 2 or 3 machines. The count of 3
@@ -344,8 +347,8 @@ check "remove a schedule" quiet sh_ $EDGE_VM "unpack snapshot schedule rm $id3"
 sh_ "$NODE1_VM" 'sudo systemctl stop unpack'
 down_at=$(date +%s)
 sleep 180
-sh_ "$NODE1_VM" 'sudo systemctl reset-failed unpack 2>/dev/null
-  sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd >/dev/null'
+sh_ "$NODE1_VM" "sudo systemctl reset-failed unpack 2>/dev/null
+  sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd --release-url $RELEASES >/dev/null"
 sleep 40
 runs_of snapvol >"$S/runs-3.txt"
 check "after the downtime, one catch-up run" test "$(grep -c 'catch-up' "$S/runs-3.txt")" = 1
@@ -818,7 +821,9 @@ check "a signed GitHub delivery through edge is kept" test "$(sh_ $EDGE_VM 'unpa
 check "and through node-1" test "$(post $NODE1_VM "X-Hub-Signature-256: sha256=$sig" 'X-GitHub-Event: push')" = 202
 check "a GitLab delivery with the token" test "$(post $NODE2_VM "X-Gitlab-Token: $hook_secret" 'X-Gitlab-Event: Push Hook')" = 202
 check "an unsigned delivery is refused" test "$(post $EDGE_VM 'X-GitHub-Event: push')" = 401
-check "so is a wrong signature" test "$(post $EDGE_VM "X-Hub-Signature-256: sha256=${sig%?}0" 'X-GitHub-Event: push')" = 401
+# The signature with its last digit changed: to 1 when it's 0, as 0 would leave it right.
+[ "${sig: -1}" = 0 ] && badsig=${sig%?}1 || badsig=${sig%?}0
+check "so is a wrong signature" test "$(post $EDGE_VM "X-Hub-Signature-256: sha256=$badsig" 'X-GitHub-Event: push')" = 401
 check "and a wrong token" test "$(post $EDGE_VM 'X-Gitlab-Token: nope')" = 401
 check "a hook without a secret doesn't exist" test "$(sh_ $EDGE_VM "curl -sk -m 10 -o /dev/null -w '%{http_code}' \
   --resolve hooks.e2e.test:443:127.0.0.1 --data-binary x https://hooks.e2e.test/other")" = 404
@@ -1027,6 +1032,68 @@ echo "== 8. Join service stops cleanly"
 secs=$(sh_ $EDGE_VM 'start=$(date +%s); sudo systemctl stop unpack-join-server; echo $(( $(date +%s) - start ))')
 result=$(sh_ $EDGE_VM 'systemctl show -p Result --value unpack-join-server')
 check "systemctl stop took ${secs}s (result: $result)" test "$secs" -lt 10 -a "$result" = success
+
+echo "== 9. Upgrading unpackd"
+retry() { local n=$1; shift; for _ in $(seq "$n"); do "$@" && return 0; sleep 3; done; return 1; }
+# A release server on the edge VM: 99.0.0 is this build, 98.0.0 has an unpackd that reports its version but never
+# starts, 97.0.0's archive doesn't match its checksum, and 100.0.0-rc.1 is a pre-release.
+for r in "99.0.0" "98.0.0 broken" "97.0.0 tampered" "100.0.0-rc.1 prerelease"; do
+  EDGE_VM=$EDGE_VM "$REPO/test/lima-release.sh" $r >>"$S/upgrade.log" 2>&1 || fail "publish release $r"
+done
+
+# node-1 runs hardened like the unit scripts/install.sh writes, so the upgrade goes through its sandbox.
+sh_ "$NODE1_VM" "sudo systemctl stop unpack; sudo systemctl reset-failed unpack 2>/dev/null
+  sudo systemd-run --unit unpack -p Type=notify -p Restart=always -p NoNewPrivileges=true -p ProtectSystem=full \
+    -p ProtectControlGroups=true -p ProtectHome=read-only -p ProtectKernelTunables=true -p PrivateTmp=true \
+    -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK' -p RestrictNamespaces=true \
+    /usr/local/bin/unpackd --release-url $RELEASES >/dev/null"
+check "node-1 is back, hardened" retry 30 sh_ $EDGE_VM 'unpack machine ls 2>/dev/null | grep -E "^node-1 " | grep -q " Up "'
+check "unpackd under ProtectSystem can't write its own binary" \
+  sh_ "$NODE1_VM" '! sudo nsenter -t $(systemctl show -p MainPID --value unpack) -m sh -c "touch /usr/local/bin/unpackd" 2>/dev/null'
+
+# A service on lima-unpack-node2 whose container must keep running through the upgrades.
+sh_ $EDGE_VM 'cat >/tmp/upgrade.yaml <<"YAML"
+services:
+  up-web:
+    image: nginx:alpine
+    x-machines: [lima-unpack-node2]
+YAML
+unpack deploy -f /tmp/upgrade.yaml -y' >"$S/upgrade.log" 2>&1
+upstarted() { sh_ unpack-node2 'sudo docker inspect -f "{{.Id}} {{.State.StartedAt}}" $(sudo docker ps -qf name=up-web)'; }
+up_before=$(upstarted)
+check "a service runs on lima-unpack-node2 ($up_before)" test -n "$up_before"
+
+sh_ $EDGE_VM 'unpack machine upgrade --check 2>&1' | tee -a "$S/upgrade.log" >"$S/upgrade-check.txt"
+check "--check lists the 3 machines' newer releases, without the pre-release" \
+  test "$(grep -c '0.0.0-e2e .*99.0.0, 98.0.0, 97.0.0' "$S/upgrade-check.txt")" = 3
+
+out=$(sh_ $EDGE_VM 'unpack machine upgrade lima-unpack-node2 --version 97.0.0 -y 2>&1'); echo "$out" >>"$S/upgrade.log"
+check "a release that doesn't match its checksum is refused" grep -q "doesn't match the release's checksum" <<<"$out"
+
+out=$(sh_ $EDGE_VM 'unpack machine upgrade lima-unpack-node2 --version 98.0.0 -y 2>&1'); echo "$out" >>"$S/upgrade.log"
+check "an unpackd that doesn't start is rolled back" grep -q "the new unpackd didn't come up.*0.0.0-e2e is running again" <<<"$out"
+check "lima-unpack-node2 runs the old unpackd again" \
+  sh_ unpack-node2 'test "$(/usr/local/bin/unpackd version -o "{{.Version}}")" = 0.0.0-e2e && systemctl is-active -q unpack'
+check "lima-unpack-node2 is Up on 0.0.0-e2e" \
+  retry 20 sh_ $EDGE_VM 'unpack machine ls 2>/dev/null | grep -E "^lima-unpack-node2 " | grep " Up " | grep -q "0.0.0-e2e"'
+
+out=$(sh_ $EDGE_VM 'unpack machine upgrade --all -y 2>&1'); echo "$out" >>"$S/upgrade.log"
+check "upgrade all: the newest release, 99.0.0, on 3 machines" test "$(grep -c 'runs unpackd 99.0.0' <<<"$out")" = 3
+check "upgrade all: one at a time, the connected machine last" \
+  test "$(grep '^Upgrading' <<<"$out" | sed 's/\x1b\[[0-9;]*m//g' | tail -1 | awk '{print $2}')" = smoke-1
+sh_ $EDGE_VM 'unpack machine ls 2>/dev/null' >"$S/upgrade-machines.txt"
+check "all 3 machines are Up on 99.0.0" test "$(grep ' Up ' "$S/upgrade-machines.txt" | grep -c '99.0.0')" = 3
+check "the binaries are 99.0.0, the old one kept" sh_ "$NODE1_VM" \
+  'test "$(/usr/local/bin/unpackd version -o "{{.Version}}")" = 99.0.0 && sudo test -x /var/lib/unpack/upgrade/unpackd.old'
+check "the service's container kept running" test "$(upstarted)" = "$up_before"
+
+out=$(sh_ $EDGE_VM 'unpack machine upgrade node-1 --version 98.0.0 -y 2>&1')
+check "no downgrades" grep -q "upgrades only go to newer versions, not back to 98.0.0" <<<"$out"
+out=$(sh_ $EDGE_VM 'unpack machine upgrade node-1 -y 2>&1')
+check "already the newest release" grep -q "is already the newest release" <<<"$out"
+check "the cluster still deploys across the upgraded machines" \
+  sh_ $EDGE_VM 'unpack run -n up-check --replicas 3 traefik/whoami >>/tmp/upgrade-run.log 2>&1'
+sh_ $EDGE_VM 'unpack rm up-check; unpack rm up-web' >>"$S/upgrade.log" 2>&1
 
 [ "${KEEP_VMS:-}" = 1 ] || for vm in $VMS; do limactl delete -f "$vm" >/dev/null 2>&1; done
 echo

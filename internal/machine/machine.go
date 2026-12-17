@@ -51,6 +51,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/machine/snapshot"
 	"github.com/svnix-solutions/unpack/internal/machine/stats"
 	"github.com/svnix-solutions/unpack/internal/machine/store"
+	"github.com/svnix-solutions/unpack/internal/machine/upgrade"
 	"github.com/svnix-solutions/unpack/internal/secret"
 	"github.com/svnix-solutions/unpack/internal/version"
 	"github.com/svnix-solutions/unpack/pkg/api"
@@ -119,6 +120,8 @@ type Config struct {
 	CaddyConfigDir string
 	// DNSUpstreams specifies the upstream DNS servers for the embedded internal DNS server.
 	DNSUpstreams []netip.AddrPort
+	// ReleaseURL is where upgrades list and download unpackd releases. Default is upgrade.DefaultReleaseURL.
+	ReleaseURL string
 }
 
 // SetDefaults returns a new Config with default values set where not provided.
@@ -506,6 +509,8 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterAlertsServer(machineAPIServer, m.alerts)
 	pb.RegisterSecretsServer(machineAPIServer, m.secrets)
 	pb.RegisterHooksServer(machineAPIServer, m.hooks)
+	pb.RegisterUpgradeServer(machineAPIServer,
+		upgrade.NewServer(upgrade.Source{URL: config.ReleaseURL}, config.DataDir, version.String(), nil))
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 

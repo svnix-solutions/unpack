@@ -14,7 +14,8 @@ chmod 600 ~/.ssh/authorized_keys
 sudo systemctl start ssh
 ssh-keyscan -H 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
 
-sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd
+# RELEASE_URL points upgrades at another release server, as in the Lima e2e.
+sudo systemd-run --unit unpack -p Type=notify -p Restart=always /usr/local/bin/unpackd ${RELEASE_URL:+--release-url "$RELEASE_URL"}
 unpack machine init "$USER@127.0.0.1" -i ~/.ssh/smoke -n smoke-1 --no-install --no-caddy --public-ip none --yes
 unpack machine ls
 unpack run -n web nginx:alpine

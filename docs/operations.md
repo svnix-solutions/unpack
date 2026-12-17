@@ -79,9 +79,30 @@ again. Volumes don't move: to move one, snapshot it and restore it on another ma
 
 ## Upgrades
 
-- **unpackd** on regular Linux machines: run `scripts/install.sh` again on the machine with
-  `UNPACK_VERSION=X.Y.Z`, or `unpack machine add --version` for new machines. Upgrade one machine at a time.
-  On Flatcar, see [Flatcar nodes](flatcar.md#updates).
+- **unpackd** on regular Linux machines upgrades itself from a GitHub release:
+
+  ```sh
+  unpack machine upgrade --check                # each machine's version and the newer releases
+  unpack machine upgrade NAME                   # one machine, to the newest release
+  unpack machine upgrade --all --version X.Y.Z  # every machine, one at a time
+  ```
+
+  The machine downloads `unpackd_linux_<arch>.tar.gz` of the release and checks it against the release's
+  `checksums.txt`. Then a transient systemd unit, outside unpackd's own unit and its sandbox, replaces the binary
+  and restarts unpackd. If the new unpackd doesn't answer with its new version within 90 seconds, or restarts
+  right after, the old binary goes back and the command says why. The old binary stays in
+  `/var/lib/unpack/upgrade/unpackd.old`. Containers keep running; the machine's cluster DNS and API pause for a
+  few seconds.
+
+  `--all` goes one machine at a time, each once the one before is back, with the machine the CLI connects through
+  last, and stops at the first failure. It skips machines that are down, already up to date, or can't upgrade
+  themselves. Upgrades only go to newer versions. To find releases somewhere else, such as a mirror, start unpackd
+  with `--release-url URL`: files at `URL/download/vX.Y.Z/`, and `URL/releases.json` listing them in the GitHub
+  API's format.
+
+  unpackd from before upgrades existed, and machines without systemd, upgrade by running `scripts/install.sh`
+  again with `UNPACK_VERSION=X.Y.Z`. On Flatcar, unpackd comes from a system extension and can't upgrade itself:
+  see [Flatcar nodes](flatcar.md#updates).
 - **Caddy**: `unpack caddy deploy` upgrades it on all machines with a rolling update.
 - **The CLI**: install the new release. Every request carries the client's version and the minimum daemon
   version it needs, and the daemon rejects incompatible requests (it accepts clients from API version 0.20.0

@@ -12,6 +12,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/daemon"
 	"github.com/svnix-solutions/unpack/internal/log"
 	"github.com/svnix-solutions/unpack/internal/machine"
+	"github.com/svnix-solutions/unpack/internal/machine/upgrade"
 	"github.com/svnix-solutions/unpack/internal/metrics"
 	"github.com/svnix-solutions/unpack/internal/version"
 )
@@ -22,7 +23,7 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
-	var dataDir string
+	var dataDir, releaseURL string
 	cmd := &cobra.Command{
 		Use:           "unpackd",
 		Short:         "Unpack machine daemon.",
@@ -30,7 +31,7 @@ func main() {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := daemon.New(dataDir)
+			d, err := daemon.New(dataDir, releaseURL)
 			if err != nil {
 				return err
 			}
@@ -43,10 +44,14 @@ func main() {
 	cmd.PersistentFlags().StringVarP(&dataDir, "data-dir", "d", machine.DefaultDataDir,
 		"Directory for storing persistent machine state.")
 	_ = cmd.MarkFlagDirname("data-dir")
+	cmd.Flags().StringVar(&releaseURL, "release-url", upgrade.DefaultReleaseURL,
+		"Where upgrades list and download unpackd releases: GitHub's releases, or a mirror laid out like them\n"+
+			"(<url>/download/v<version>/<file>, and <url>/releases.json listing them).")
 
 	cmd.AddCommand(newDialStdioCommand())
 	cmd.AddCommand(newJoinCommand())
 	cmd.AddCommand(newVersionCommand())
+	cmd.AddCommand(newUpgradeCommand())
 
 	metrics.Version.WithLabelValues(version.String()).Set(1)
 
