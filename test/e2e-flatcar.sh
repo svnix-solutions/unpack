@@ -262,9 +262,11 @@ openssl req -newkey rsa:2048 -nodes -subj "/CN=$BOOT" -keyout "$W/boot.key" -out
 printf 'subjectAltName=DNS:%s\n' "$BOOT" >"$W/boot.ext"
 openssl x509 -req -in "$W/boot.csr" -CA "$W/ca.pem" -CAkey "$W/ca.key" -CAcreateserial -days 2 -extfile "$W/boot.ext" \
   -out "$W/boot.crt" 2>/dev/null
-{
+# Pulling Caddy from ghcr.io sometimes has its connection reset: try up to three times.
+boot_setup() {
   vssh edge 'sudo systemctl start unpack-join-server' && echo y | "$U" caddy deploy && "$U" caddy cert add boot --cert "$W/boot.crt" --key "$W/boot.key" && "$U" hook host "$BOOT"
-} >"$W/boot-setup.log" 2>&1
+}
+for _ in 1 2 3; do boot_setup >>"$W/boot-setup.log" 2>&1 && break; sleep 10; done
 check "join service, Caddy, the boot certificate and the hook hostname" test $? = 0
 # boot_status PATH: the HTTP status of a boot file, through edge's Caddy, trusting only the test CA.
 boot_status() { vssh edge "curl -s --cacert /dev/stdin --resolve $BOOT:443:127.0.0.1 -o /dev/null -w '%{http_code}' 'https://$BOOT$1'" <"$W/ca.pem"; }
@@ -361,6 +363,67 @@ codes_ls >"$W/codes.txt"
 check "code ls: the second code joined fc-pxe-1" sh -c "grep joined '$W/codes.txt' | grep -q fc-pxe-1"
 status=$(boot_status "/boot/config?arch=arm64&code=$code2")
 check "a used code is refused (got HTTP $status)" test "$status" = 410
+echo "== 11. Install a bare machine from the USB installer image, typing the code"
+# The full installer image boots from a USB stick with UEFI, on fc-pxe's place again. Its menu boots the serial
+# console entry (--serial), and the code and answers are typed there. TEST ONLY: --installer-config points the
+# installer at the test's config, with the link's address, the boot hostname and the test CA.
+pxe_stop
+"$U" machine rm fc-pxe-1 -y --no-reset >"$W/rm-pxe.log" 2>&1
+check "fc-pxe-1 is removed from the cluster" sh -c "! '$U' machine ls 2>/dev/null | grep -q fc-pxe-1"
+"$U" machine installer-image --arch arm64 --serial --cluster fc-e2e --cache-dir "$CACHE/installer" -o "$W/usb.img" \
+  --installer-config "http://10.0.2.2:$HTTP_PORT/installer-e2e.ign" >"$W/usb-image.log" 2>&1
+check "installer-image writes the full image" grep -q "^Wrote .*usb.img (.* MB): full installer image for arm64, Flatcar " "$W/usb-image.log"
+"$U" machine installer-image --arch arm64 --kind net --cache-dir "$CACHE/installer" -o "$W/usb-net.img" \
+  >"$W/usb-net-image.log" 2>&1
+check "installer-image writes the net image" grep -q "^Wrote .*usb-net.img (8 MB): net installer image for arm64, iPXE, booting https://$BOOT/boot/ipxe" "$W/usb-net-image.log"
+
+# usb_start IMAGE: boot fc-pxe from IMAGE as a USB stick, with a disk that isn't empty. The serial console is a
+# pair of FIFOs: what's written to ser.in is typed, and ser.out is copied to console.log.
+usb_start() {
+  rm -f "$W/vm-pxe/ser.in" "$W/vm-pxe/ser.out" && mkfifo "$W/vm-pxe/ser.in" "$W/vm-pxe/ser.out"
+  qemu-img create -q -f qcow2 -b "$CACHE/flatcar_production_qemu_uefi_image.img" -F qcow2 "$W/vm-pxe/disk.qcow2" 20G
+  dd if=/dev/zero of="$W/vm-pxe/efi_vars.fd" bs=1m count=64 2>/dev/null
+  : >"$W/vm-pxe/console.log"
+  cat "$W/vm-pxe/ser.out" >>"$W/vm-pxe/console.log" &
+  qemu-system-aarch64 -name fc-pxe -machine virt,accel=hvf,highmem=on -cpu host -smp 2 -m 4096 \
+    -drive if=pflash,unit=0,file="$FIRMWARE",format=raw,readonly=on \
+    -drive if=pflash,unit=1,file="$W/vm-pxe/efi_vars.fd",format=raw \
+    -device qemu-xhci -drive if=none,id=usb,file="$1",format=raw,snapshot=on -device usb-storage,drive=usb,bootindex=0 \
+    -drive if=none,id=blk,file="$W/vm-pxe/disk.qcow2",format=qcow2 -device virtio-blk-pci,drive=blk,bootindex=1 \
+    -netdev user,id=eth0,hostfwd=tcp:127.0.0.1:2223-:22 -device virtio-net-pci,netdev=eth0 \
+    -netdev dgram,id=eth1,local.type=inet,local.host=127.0.0.1,local.port=12002,remote.type=inet,remote.host=127.0.0.1,remote.port=12001 \
+    -device virtio-net-pci,netdev=eth1,mac=52:54:00:00:c8:02 \
+    -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+    -display none -serial pipe:"$W/vm-pxe/ser" -no-reboot -daemonize -pidfile "$W/vm-pxe/qemu.pid"
+}
+type_line() { printf '%s\r' "$1" >"$W/vm-pxe/ser.in"; }
+
+usb_start "$W/usb-net.img"
+check "the net image's iPXE loads the cluster's /boot/ipxe" wait_for 120 console_has "https://$BOOT/boot/ipxe\.\.\."
+pxe_stop
+
+code3=$("$U" machine code create --name fc-usb-1 --join-url https://192.168.200.1:8443 --ssh-key "$W/id_ed25519.pub" \
+  --merge-ignition "$W/link3.ign" --cluster fc-e2e 2>"$W/code3.err" | sed -n 's/^Install code: //p')
+check "an install code without a disk ($code3)" test -n "$code3"
+usb_start "$W/usb.img"
+check "systemd-boot shows the installer's menu" wait_for 120 console_has "Install Flatcar and join the cluster fc-e2e (serial console)"
+check "the installer asks for the code on the serial console" wait_for 600 console_has "Install code (from"
+type_line "$(tr 'A-Z' 'a-z' <<<"$code3" | tr -d -)"
+check "and shows the cluster and name the code is for" wait_for 120 console_has "This machine will join the cluster: fc-e2e, as fc-usb-1"
+wait_for 30 console_has "Is that the right cluster" && type_line y
+check "it lists the disks" wait_for 60 console_has "Install to which disk"
+check "the disk with data is marked, and the stick isn't offered" sh -c "grep -a -q '[0-9]) /dev/vda .*HAS DATA' \
+  '$W/vm-pxe/console.log' && ! grep -a -q ') /dev/sda' '$W/vm-pxe/console.log'"
+type_line "$(grep -a -o '[0-9]*) /dev/vda' "$W/vm-pxe/console.log" | head -1 | cut -d')' -f1)"
+check "it asks to type wipe for the disk with data" wait_for 30 console_has "Type wipe to erase it"
+type_line wipe
+check "the installer installs Flatcar and restarts" wait_for 1500 sh -c "! kill -0 \$(cat '$W/vm-pxe/qemu.pid') 2>/dev/null"
+check "after printing that it's installed" console_has "Installed. The machine restarts"
+pxe_start disk
+check "the machine boots from its disk" wait_for 300 vssh pxe true
+check "fc-usb-1 joins and is Up in the cluster" wait_for 600 sh -c "'$U' machine ls 2>/dev/null | grep -q 'fc-usb-1 *Up'"
+check "code ls: the code joined fc-usb-1" sh -c "'$U' machine code ls 2>/dev/null | grep joined | grep -q fc-usb-1"
+
 echo
 if [ $fails = 0 ]; then echo "ALL PASSED"; else echo "$fails FAILED, logs and VM consoles in $W"; fi
 exit $fails

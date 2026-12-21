@@ -73,8 +73,8 @@ the agent's `ExecStart` in `node.bu` to `unpackd join agent --public-ip auto`, o
 
 ## Install a bare machine with an install code
 
-Instead of filling in `node.bu` by hand, the cluster can install Flatcar on a bare machine by netboot, with nobody
-SSHing in. An **install code** such as `K7QM-2XRD` stands for a join key and the options of the machine's config;
+Instead of filling in `node.bu` by hand, the cluster can install Flatcar on a bare machine by netboot or from a USB
+stick, with nobody SSHing in. An **install code** such as `K7QM-2XRD` stands for a join key and the options of the machine's config;
 the cluster builds the Ignition config from `node.bu` itself.
 
 You need:
@@ -100,15 +100,38 @@ user, `--ingress` to take ingress traffic on the detected public IP, and `--merg
 config, such as a static network setup. The machine gets the unpackd version the cluster runs (the newest among its
 machines), not the latest release.
 
+### From a USB stick
+
+`unpack machine installer-image` writes a UEFI disk image to put on a USB stick. It's the same for every machine
+in the cluster and carries no code or key: the installer asks for the code.
+
+```sh
+unpack machine installer-image --arch amd64              # unpack-installer-<cluster>-amd64.img, about 450 MB
+unpack machine installer-image --arch amd64 --kind net   # 8 MB
+sudo dd if=unpack-installer-prod-amd64.img of=/dev/sdX bs=4M conv=fsync
+```
+
+- **full** (default): Flatcar's PXE kernel and initrd from the stable channel, checked against Flatcar's
+  signatures, booted by systemd-boot (from Debian's `systemd-boot-efi` package, pinned by its checksum). The
+  machine needs the network only once Linux runs.
+- **net**: iPXE, which loads `https://<hostname>/boot/ipxe` like netboot. iPXE must be able to use the machine's
+  network card through its firmware, and it comes from iPXE's own builds, fetched over HTTPS.
+
+The boot menu has an entry for the screen (the default) and one for the serial console (`--serial` makes it the
+default, for machines without a screen). Boot with UEFI, with Secure Boot turned off. Make a new image when the
+hook hostname changes. Downloads are kept in the user's cache directory (`--cache-dir`). With a private CA,
+`--installer-config URL` points the installer at an Ignition config of your own that trusts it.
+
 ### What the installer does
 
-The iPXE script boots Flatcar's PXE image from the stable channel, in memory, with the installer's config
-(`/boot/installer.ign`). On the primary console, the installer:
+The iPXE script, or the USB stick, boots Flatcar's PXE image from the stable channel, in memory, with the
+installer's config (`/boot/installer.ign`). On the primary console, the installer:
 
 1. asks for the code, unless the iPXE line gave it;
 2. fetches the machine's config (`/boot/config`) and shows the cluster's name to confirm;
-3. lists the disks with their size, model and whether they hold data, and asks which one. A disk with data must be
-   confirmed by typing `wipe`. With `--disk`, it goes ahead on its own, but only on an empty disk unless `--wipe`;
+3. lists the disks with their size, model and whether they hold data, never the USB stick it booted from, and
+   asks which one. A disk with data must be confirmed by typing `wipe`. With `--disk`, it goes ahead on its own,
+   but only on an empty disk unless `--wipe`;
 4. runs `flatcar-install` with the chosen channel, which checks Flatcar's image against its signature, and
    reboots.
 

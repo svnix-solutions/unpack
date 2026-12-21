@@ -76,9 +76,9 @@ Not covered: Flatcar (see the next section) and joining from behind NAT, which n
 
 `test/e2e-flatcar.sh` checks that [`flatcar/node.bu`](../flatcar/node.bu) works: that a Flatcar machine
 provisioned from it joins the cluster by itself and keeps working after a reboot. Then it installs a bare machine
-by netboot with an install code. It runs on an Apple Silicon Mac, needs about 6 GB of free memory and takes about
-25 minutes (plus a one-time download of the Flatcar images, about 900 MB, and each run's install downloads Flatcar's
-disk image, about 500 MB):
+by netboot and from a USB installer image, with install codes. It runs on an Apple Silicon Mac, needs about 6 GB of free memory and takes about
+35 minutes (plus a one-time download of the Flatcar images, about 1.3 GB, and each run's two installs download
+Flatcar's disk image, about 500 MB each):
 
 ```sh
 brew install qemu butane squashfs go
@@ -117,8 +117,14 @@ It checks:
    allow wiping, the installer refuses and reports it. With one that does, it installs Flatcar, the VM boots from
    the disk with the code's SSH key and merged network config, and joins with the cluster's unpackd version. The
    used code is then refused.
+10. USB installer image: `unpack machine installer-image` writes the full image (with `--serial` and, test only,
+    `--installer-config` pointing at the test's installer config) and the net image. The net image's iPXE runs
+    and loads the cluster's `/boot/ipxe`. `fc-pxe` then boots the full image as a USB stick: systemd-boot shows
+    the menu, the installer asks for a code without a disk, which is typed on the serial console, shows the
+    cluster's name, lists the disks without the stick, and asks for `wipe` for the disk with data. It installs
+    Flatcar, and the machine boots from its disk and joins as `fc-usb-1`.
 
-The Flatcar image is cached in `out/flatcar-cache`; set `FLATCAR_VERSION=4757.2.4` to test a specific release.
+The Flatcar images are cached in `out/flatcar-cache`; set `FLATCAR_VERSION=4757.2.4` to test a specific release.
 To look around, run with `KEEP_VMS=1` and use `ssh -p 2221` (`fc-edge`), `-p 2222` (`fc-node`) or `-p 2223`
 (`fc-pxe`, once installed) with the key
 in the work folder the script prints, as user `core`.

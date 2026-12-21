@@ -7,7 +7,7 @@
 #   unpack.code=XXXX-XXXX     the install code. Without it, the installer asks for one.
 set -uo pipefail
 
-LABEL=UNPACK-INSTALL # the USB installer image's partition label: its disk is never offered
+STICK=UNPACK-INSTALL # the USB installer image's partition name: its disk is never offered
 WORK=/run/unpack-installer
 mkdir -p "$WORK"
 
@@ -94,7 +94,7 @@ say "" "This machine will join the cluster: ${CLUSTER:-(unnamed)}${NAME:+, as $N
 # Disks to offer: whole disks, never the installer's own USB stick.
 disks() {
   lsblk -dpno NAME,TYPE,RO | awk '$2=="disk" && $3=="0" {print $1}' | while read -r d; do
-    lsblk -no LABEL "$d" 2>/dev/null | grep -qx "$LABEL" || echo "$d"
+    lsblk -no PARTLABEL "$d" 2>/dev/null | grep -qx "$STICK" || echo "$d"
   done
 }
 describe() { lsblk -dno SIZE,MODEL "$1" | sed 's/  */ /g; s/^ //'; }

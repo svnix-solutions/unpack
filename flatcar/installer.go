@@ -47,23 +47,33 @@ func InstallerConfig() []byte {
 	return b
 }
 
-// KernelArgs are the kernel command line of Flatcar's PXE image for the installer: the installer's Ignition config
-// at bootURL, and the code if there is one. The serial console comes first, so the screen is the primary one.
+// KernelArgs are the kernel command line of Flatcar's PXE image for the installer, booted by iPXE: the installer's
+// Ignition config at bootURL, and the code if there is one. The serial console comes first, so the screen is the
+// primary one.
 func KernelArgs(bootURL, code, arch string) string {
-	serial := "ttyS0"
+	return "initrd=" + pxeInitrd + " " + kernelArgs(bootURL+"/boot/installer.ign", bootURL, code, arch, false)
+}
+
+// kernelArgs are the installer's kernel command line, without the initrd. The installer runs on the primary
+// console: the screen, or the serial console if serial.
+func kernelArgs(ignitionURL, bootURL, code, arch string, serial bool) string {
+	ttyS := "ttyS0"
 	if arch == "arm64" {
-		serial = "ttyAMA0"
+		ttyS = "ttyAMA0"
 	}
 	args := []string{
-		"initrd=flatcar_production_pxe_image.cpio.gz",
 		"flatcar.first_boot=1",
-		"ignition.config.url=" + bootURL + "/boot/installer.ign",
+		"ignition.config.url=" + ignitionURL,
 		"unpack.boot=" + bootURL,
 	}
 	if code != "" {
 		args = append(args, "unpack.code="+code)
 	}
-	return strings.Join(append(args, "console="+serial+",115200n8", "console=tty0"), " ")
+	consoles := []string{"console=" + ttyS + ",115200n8", "console=tty0"}
+	if serial {
+		consoles[0], consoles[1] = consoles[1], consoles[0]
+	}
+	return strings.Join(append(args, consoles...), " ")
 }
 
 // IPXEScript boots Flatcar's PXE image, from the stable channel, with the installer. The code may be empty; the
@@ -80,8 +90,8 @@ func IPXEScript(bootURL, code string) string {
 	for _, arch := range []string{"amd64", "arm64"} {
 		dir := base + "/" + arch + "-usr/current/"
 		fmt.Fprintf(&b, ":%s\n", arch)
-		fmt.Fprintf(&b, "kernel %sflatcar_production_pxe.vmlinuz %s\n", dir, KernelArgs(bootURL, code, arch))
-		fmt.Fprintf(&b, "initrd %sflatcar_production_pxe_image.cpio.gz\n", dir)
+		fmt.Fprintf(&b, "kernel %s%s %s\n", dir, pxeKernel, KernelArgs(bootURL, code, arch))
+		fmt.Fprintf(&b, "initrd %s%s\n", dir, pxeInitrd)
 		b.WriteString("boot\n")
 	}
 	return b.String()

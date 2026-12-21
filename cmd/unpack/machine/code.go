@@ -24,7 +24,7 @@ A code such as K7QM-2XRD stands for a join key, made on the machine running the 
 the new machine's config. Once the hook hostname is set ('unpack hook host'), the cluster serves the boot files on
 it, under /boot/. Boot a machine one of two ways:
   - netboot: from iPXE, 'chain https://<hostname>/boot/ipxe?code=CODE';
-  - USB: the installer image, which asks for the code.
+  - USB: the installer image ('unpack machine installer-image'), which asks for the code.
 
 The installer runs in memory. It shows the cluster's name to confirm, and the disks to pick from. A disk that isn't
 empty must be confirmed by typing 'wipe'. It then installs Flatcar, and the machine joins on its first boot.

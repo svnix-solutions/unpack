@@ -15,6 +15,7 @@ func NewRootCommand() *cobra.Command {
 		NewCodeCommand(),
 		NewDrainCommand(),
 		NewInitCommand(),
+		NewInstallerImageCommand(),
 		NewListCommand(),
 		NewLogsCommand(),
 		NewRenameCommand(),
