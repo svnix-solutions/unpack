@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package api;
+
+option go_package = "github.com/psviderski/uncloud/api/pb";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Boot installs Flatcar on bare machines that then join the cluster with a join key, with no SSH. An install code
+// such as K7QM-2XRD stands for a join key (made beforehand on a machine running the join service) and the options
+// of the machine's Ignition config. Codes are kept in the cluster store, sealed with the cluster key.
+//
+// Once the hook hostname is set (Hooks), every machine's Caddy serves, without a login:
+//   - https://<hostname>/boot/ipxe?code=CODE: an iPXE script that boots Flatcar's PXE image with the installer;
+//   - https://<hostname>/boot/installer.ign: the installer's Ignition config, the same for every machine;
+//   - https://<hostname>/boot/config?code=CODE&arch=ARCH: the machine's Ignition config;
+//   - https://<hostname>/boot/report?code=CODE (POST): the installer's progress.
+// Wrong codes are limited to 10 an hour per address.
+service Boot {
+  // CreateInstallCode fails with FailedPrecondition when no hook hostname is set.
+  rpc CreateInstallCode(CreateInstallCodeRequest) returns (CreateInstallCodeResponse);
+  rpc ListInstallCodes(google.protobuf.Empty) returns (ListInstallCodesResponse);
+  // DeleteInstallCode deletes a code. The client revokes its join key.
+  rpc DeleteInstallCode(DeleteInstallCodeRequest) returns (google.protobuf.Empty);
+}
+
+message InstallCode {
+  // ID names the code in lists. It isn't the code, which is shown only when it's created.
+  string id = 1;
+  // The join key the code stands for, on the machine running the join service.
+  string join_machine_id = 2;
+  string join_key_id = 3;
+  // Name of the machine, only for a code with one use. Empty: the machine's hostname.
+  string name = 4;
+  int32 uses = 5;
+  google.protobuf.Timestamp expires = 6;
+  google.protobuf.Timestamp created = 7;
+  // Cluster is the name the installer shows, for the person at the machine to confirm.
+  string cluster = 8;
+  // Flatcar channel: stable, beta or alpha.
+  string channel = 9;
+  // unpackd version installed, as a sysext image.
+  string version = 10;
+  // SSH public key for the core user. Empty: none.
+  string ssh_key = 11;
+  // Whether the machine takes ingress traffic (public IP detected) or not.
+  bool ingress = 12;
+  // Disk the installer uses without asking, such as /dev/nvme0n1. Empty: the person at the machine picks one.
+  string disk = 13;
+  // Whether the installer may wipe a disk that isn't empty without asking. Only with disk.
+  bool wipe = 14;
+  // Whether extra Ignition config is merged into the machine's config.
+  bool merges_ignition = 15;
+
+  // The last fetch of the machine's config.
+  google.protobuf.Timestamp fetched = 16;
+  string fetched_from = 17;
+  // The installer's last report: installing, installed or failed, with a message, and when.
+  string report = 18;
+  string report_message = 19;
+  google.protobuf.Timestamp reported = 20;
+
+  // State: waiting (never fetched), installing (fetched, or reported, and not joined), joined, used_up (uses
+  // above 1, all joined) or expired. Unknown when the join service's machine didn't answer.
+  string state = 21;
+  // IDs of the machines that joined with the code's key.
+  repeated string machine_ids = 22;
+}
+
+message CreateInstallCodeRequest {
+  // The join key, from CreateJoinKey on join_machine_id.
+  string join_string = 1;
+  string join_machine_id = 2;
+  string join_key_id = 3;
+  string name = 4;
+  int32 uses = 5;
+  google.protobuf.Duration ttl = 6;
+  string cluster = 7;
+  // Empty means stable.
+  string channel = 8;
+  string version = 9;
+  string ssh_key = 10;
+  bool ingress = 11;
+  string disk = 12;
+  bool wipe = 13;
+  // Ignition config (JSON, spec 3.x) merged into the machine's, such as a static network setup.
+  bytes merge_ignition = 14;
+}
+
+message CreateInstallCodeResponse {
+  InstallCode code = 1;
+  // The code, as XXXX-XXXX. It's shown only here.
+  string value = 2;
+  // The hook hostname the boot files are served on.
+  string hostname = 3;
+}
+
+message ListInstallCodesResponse {
+  repeated InstallCode codes = 1;
+}
+
+message DeleteInstallCodeRequest {
+  string id = 1;
+}

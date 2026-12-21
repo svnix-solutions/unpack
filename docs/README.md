@@ -9,7 +9,7 @@ every machine runs the same daemon, and you deploy with Docker Compose files.
 |---|---|
 | [Architecture](architecture.md) | understand the parts and how they talk to each other |
 | [Getting started](getting-started.md) | install the CLI, create a cluster and deploy a first app |
-| [Flatcar nodes](flatcar.md) | provision Flatcar Linux machines that join on first boot |
+| [Flatcar nodes](flatcar.md) | provision Flatcar Linux machines that join on first boot, or install bare machines by netboot with an install code |
 | [Join service](join-service.md) | run the join service and manage join keys |
 | [Deploying apps](deploying-apps.md) | write Compose files for Unpack: ingress, placement, images, volumes |
 | [Security](security.md) | know what is protected, what isn't, and how to harden a cluster |

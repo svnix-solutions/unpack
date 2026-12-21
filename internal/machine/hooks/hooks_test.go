@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -197,3 +198,21 @@ func TestSettings(t *testing.T) {
 }
 
 var storeListAll = store.KeyspaceListOptions{}
+
+func TestReservedAndBootRoute(t *testing.T) {
+	assert.False(t, ValidName("boot"), "boot serves Flatcar installs")
+	assert.True(t, ValidName("boot2"))
+
+	s, _ := newServer(t)
+	other := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	recv := NewReceiver(s, netip.MustParseAddr("127.0.0.1"), "/boot/", other)
+	w := httptest.NewRecorder()
+	recv.server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/boot/ipxe", nil))
+	assert.Equal(t, http.StatusTeapot, w.Code)
+	w = httptest.NewRecorder()
+	recv.server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/boot", strings.NewReader(body)))
+	assert.True(t, w.Code == http.StatusNotFound || w.Code/100 == 3, "a hook can't be called boot: got %d", w.Code)
+	w = httptest.NewRecorder()
+	recv.server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/shop", strings.NewReader(body)))
+	assert.Equal(t, http.StatusUnauthorized, w.Code, "hooks still reach the hook server")
+}

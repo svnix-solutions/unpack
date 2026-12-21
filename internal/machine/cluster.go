@@ -220,6 +220,14 @@ func (cc *clusterController) Run(ctx context.Context) error {
 	})
 
 	errGroup.Go(func() error {
+		// Clears the join strings of expired install codes.
+		if cc.machine.boot != nil {
+			cc.machine.boot.Run(ctx)
+		}
+		return nil
+	})
+
+	errGroup.Go(func() error {
 		slog.Info("Starting embedded DNS resolver.")
 		if err := cc.dnsResolver.Run(ctx); err != nil {
 			return fmt.Errorf("embedded DNS resolver failed: %w", err)
