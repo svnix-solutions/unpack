@@ -33,6 +33,7 @@ import (
 	"github.com/svnix-solutions/unpack/internal/journal"
 	"github.com/svnix-solutions/unpack/internal/machine/alert"
 	apiproxy "github.com/svnix-solutions/unpack/internal/machine/api/proxy"
+	"github.com/svnix-solutions/unpack/internal/machine/boot"
 	"github.com/svnix-solutions/unpack/internal/machine/build"
 	"github.com/svnix-solutions/unpack/internal/machine/caddyconfig"
 	"github.com/svnix-solutions/unpack/internal/machine/caddystorage"
@@ -226,6 +227,10 @@ type Machine struct {
 	secrets *secrets.Server
 	// hooks keeps the webhooks the machines receive.
 	hooks *hooks.Server
+	// joinKeys serves the keys of the join service when it runs on this machine.
+	joinKeys *joinKeysServer
+	// boot keeps the install codes and serves the boot files of Flatcar installs.
+	boot *boot.Server
 	// caddyCerts stores the certificates uploaded for Caddy.
 	caddyCerts *caddyconfig.CertStore
 	// sealedStores are the keyspaces whose credentials are sealed, for migrating values stored before sealing.
@@ -479,6 +484,20 @@ func NewMachine(config *Config) (*Machine, error) {
 	m.sealedStores = append(m.sealedStores, sealedHookStore)
 	m.hooks = hooks.NewServer(sealedHookStore, m.secrets.Value)
 
+	bootStore, err := corroStore.Keyspace(boot.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("create namespaced cluster store for install codes: %w", err)
+	}
+	// Install codes hold join strings.
+	sealedBootStore := sealing.NewKeyspace(bootStore, m.sealing, boot.Namespace,
+		func(key string) bool { return strings.HasPrefix(key, boot.CodePrefix) })
+	m.sealedStores = append(m.sealedStores, sealedBootStore)
+	releases := upgrade.Source{URL: config.ReleaseURL}
+	m.joinKeys = newJoinKeysServer(joinDataDir)
+	m.boot = boot.NewServer(sealedBootStore,
+		func(ctx context.Context) (string, error) { return hooks.Hostname(ctx, hookStore) },
+		m.joinKeysOn, releases.Checksum, releases.BaseURL())
+
 	alertStore, err := corroStore.Keyspace(alert.Namespace)
 	if err != nil {
 		return nil, fmt.Errorf("create namespaced cluster store for alerts: %w", err)
@@ -501,7 +520,8 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterDockerServer(machineAPIServer, m.dockerServer)
 	pb.RegisterCaddyServer(machineAPIServer, caddyServer)
 	pb.RegisterCaddyStorageServer(machineAPIServer, caddyStorageServer)
-	pb.RegisterJoinServer(machineAPIServer, newJoinKeysServer(joinDataDir))
+	pb.RegisterJoinServer(machineAPIServer, m.joinKeys)
+	pb.RegisterBootServer(machineAPIServer, m.boot)
 	pb.RegisterBuildServer(machineAPIServer, build.NewServer(config.DockerClient, machineID, buildTargets(c)))
 	pb.RegisterMetricsServer(machineAPIServer, m.stats)
 	pb.RegisterSnapshotsServer(machineAPIServer, snapshotServer)
@@ -510,7 +530,7 @@ func NewMachine(config *Config) (*Machine, error) {
 	pb.RegisterSecretsServer(machineAPIServer, m.secrets)
 	pb.RegisterHooksServer(machineAPIServer, m.hooks)
 	pb.RegisterUpgradeServer(machineAPIServer,
-		upgrade.NewServer(upgrade.Source{URL: config.ReleaseURL}, config.DataDir, version.String(), nil))
+		upgrade.NewServer(releases, config.DataDir, version.String(), nil))
 	distlockgrpc.RegisterLeaseServer(machineAPIServer, leaseServer)
 	m.machineAPIServer = machineAPIServer
 
@@ -725,7 +745,7 @@ func (m *Machine) Run(ctx context.Context) error {
 				return fmt.Errorf("create caddyconfig controller: %w", err)
 			}
 			caddyconfigCtrl.SetTLSSources(m.caddyCerts, m.secrets.Value)
-			hookReceiver := hooks.NewReceiver(m.hooks, m.IP())
+			hookReceiver := hooks.NewReceiver(m.hooks, m.IP(), boot.PathPrefix, m.boot)
 			caddyconfigCtrl.SetHookReceiver(hookReceiver.Addr())
 
 			dnsResolver := dns.NewClusterResolver(m.store)

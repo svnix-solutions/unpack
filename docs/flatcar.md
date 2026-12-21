@@ -71,6 +71,61 @@ be behind NAT. By default it takes no ingress traffic (`--public-ip none`). To m
 the agent's `ExecStart` in `node.bu` to `unpackd join agent --public-ip auto`, or run
 `unpack machine update NAME --public-ip IP` afterwards.
 
+## Install a bare machine with an install code
+
+Instead of filling in `node.bu` by hand, the cluster can install Flatcar on a bare machine by netboot, with nobody
+SSHing in. An **install code** such as `K7QM-2XRD` stands for a join key and the options of the machine's config;
+the cluster builds the Ignition config from `node.bu` itself.
+
+You need:
+- the [join service](join-service.md) running on a machine the new machines can reach;
+- the hook hostname set (`unpack hook host boot.example.com`), pointed at the cluster's machines. Every machine's
+  Caddy serves the boot files on it, under `/boot/`, with its certificate;
+- internet access from the new machine at boot: Flatcar's images come from Flatcar's release server, and unpackd's
+  sysext image from the release the cluster runs.
+
+```sh
+unpack machine code create --name node-4                 # asks on the machine for the disk
+unpack machine code create --disk /dev/nvme0n1 --wipe    # unattended: installs to that disk, even if it isn't empty
+```
+
+It prints the code, shown only once, and the iPXE line to boot with:
+
+```
+chain https://boot.example.com/boot/ipxe?code=K7QM-2XRD
+```
+
+Options: `--uses` (1 to 100), `--ttl`, `--channel` (stable, beta, alpha or lts), `--ssh-key FILE` for the `core`
+user, `--ingress` to take ingress traffic on the detected public IP, and `--merge-ignition FILE` for more Ignition
+config, such as a static network setup. The machine gets the unpackd version the cluster runs (the newest among its
+machines), not the latest release.
+
+### What the installer does
+
+The iPXE script boots Flatcar's PXE image from the stable channel, in memory, with the installer's config
+(`/boot/installer.ign`). On the primary console, the installer:
+
+1. asks for the code, unless the iPXE line gave it;
+2. fetches the machine's config (`/boot/config`) and shows the cluster's name to confirm;
+3. lists the disks with their size, model and whether they hold data, and asks which one. A disk with data must be
+   confirmed by typing `wipe`. With `--disk`, it goes ahead on its own, but only on an empty disk unless `--wipe`;
+4. runs `flatcar-install` with the chosen channel, which checks Flatcar's image against its signature, and
+   reboots.
+
+The machine then boots from the disk and joins, as described in [What happens on first boot](#what-happens-on-first-boot).
+The installer reports its progress to the cluster: `unpack machine code ls` shows each code's state (waiting,
+installing, joined, used up, expired or revoked), its last fetch and the installer's last report.
+
+### Codes, keys and limits
+
+- A code works while its join key does: until it's used up, revoked or expired. The same code reinstalls a machine
+  whose install failed.
+- Codes are kept in the cluster store sealed with the cluster key, under a hash of the code. The join string inside
+  is deleted once the code can't be used any more. `unpack machine code rm ID` deletes a code and revokes its key.
+- An address that sends 10 wrong codes in an hour is refused for the rest of the hour, by the machine it reached.
+- The hook name `boot` is reserved for these files.
+- Secure Boot isn't supported: turn it off in the machine's firmware.
+
 ## Updates
 
 - **Flatcar** updates are downloaded but never applied automatically (`REBOOT_STRATEGY=off`). Reboot nodes

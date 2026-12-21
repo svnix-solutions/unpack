@@ -9,7 +9,7 @@
 # gets certificates for Caddy from a test ACME CA (Pebble) with the cluster's TLS settings, builds Caddy with a DNS
 # provider and gets a wildcard certificate through a DNS challenge against BIND, serves an uploaded certificate, and
 # checks the registry lockdown, join keys and shutdown, and upgrades unpackd from a local release server, rolling back
-# a release that doesn't start.
+# a release that doesn't start, and serves install codes and the boot files of Flatcar installs.
 # Set KEEP_VMS=1 to leave the VMs running afterwards. Stop them with: limactl stop unpack-edge unpack-node1 unpack-node2
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -1094,6 +1094,91 @@ check "already the newest release" grep -q "is already the newest release" <<<"$
 check "the cluster still deploys across the upgraded machines" \
   sh_ $EDGE_VM 'unpack run -n up-check --replicas 3 traefik/whoami >>/tmp/upgrade-run.log 2>&1'
 sh_ $EDGE_VM 'unpack rm up-check; unpack rm up-web' >>"$S/upgrade.log" 2>&1
+
+echo "== 10. Install codes and boot files"
+# Flatcar installs: a code stands for a join key and the new machine's Ignition config, sealed in the cluster store.
+# Every machine's Caddy serves the boot files under /boot/ on the hook hostname. The real install runs in
+# test/e2e-flatcar.sh; this checks the API, the files and the refusals across the cluster.
+sh_ $EDGE_VM 'sudo systemctl start unpack-join-server && unpack hook host --unset >/dev/null' >>"$S/boot.log" 2>&1
+out=$(sh_ $EDGE_VM 'unpack machine code create --join-url https://'$EDGE':8443 2>&1')
+echo "$out" >>"$S/boot.log"
+check "a code needs the hook hostname" grep -q "has no hook hostname" <<<"$out"
+check "a hook can't be called boot" sh_ $EDGE_VM '! unpack hook add boot >/dev/null 2>&1'
+# Caddy serves the hook hostname with an uploaded, self-signed certificate.
+sh_ $EDGE_VM 'unpack hook host boot.e2e.test && echo y | unpack caddy deploy &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=boot.e2e.test \
+    -addext subjectAltName=DNS:boot.e2e.test -keyout /tmp/boot.key -out /tmp/boot.crt 2>/dev/null &&
+  unpack caddy cert add boot --cert /tmp/boot.crt --key /tmp/boot.key' >>"$S/boot.log" 2>&1
+sh_ $EDGE_VM 'echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEe2eTestKeyOnlyForTheE2eTestsXXXXXXXXXXXXXX e2e" >/tmp/e2e.pub'
+out=$(sh_ $EDGE_VM 'unpack machine code create --name fc-1 --join-url https://'$EDGE':8443 --disk /dev/vda --wipe \
+  --ssh-key /tmp/e2e.pub --cluster e2e 2>&1')
+echo "$out" >>"$S/boot.log"
+code=$(sed -n 's/^Install code: //p' <<<"$out")
+check "a code is made ($code), with the iPXE line" test "$(grep -Ec '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$' <<<"$code") \
+$(grep -c "chain https://boot.e2e.test/boot/ipxe?code=$code" <<<"$out")" = "1 1"
+check "its join key is on edge's join service, named fc-1" sh_ $EDGE_VM 'sudo unpackd join key list 2>/dev/null | grep -q fc-1'
+# boot VM PATH [CURL ARGS]: GET through VM's own Caddy, printing the body; the status goes to $S/boot-status.
+boot() {
+  local vm=$1 path=$2
+  shift 2
+  sh_ "$vm" "curl -sk -m 20 -o /tmp/boot-body -D /tmp/boot-headers -w '%{http_code}' --resolve boot.e2e.test:443:127.0.0.1 \
+    $* 'https://boot.e2e.test$path' >/tmp/boot-status; cat /tmp/boot-body" 2>/dev/null
+  sh_ "$vm" 'cat /tmp/boot-status' >"$S/boot-status" 2>/dev/null
+}
+status_is() { test "$(cat "$S/boot-status")" = "$1"; }
+for _ in $(seq 60); do # Caddy needs the certificate first
+  boot $EDGE_VM /boot/installer.ign >/dev/null; status_is 200 && break; sleep 3
+done
+boot $EDGE_VM /boot/installer.ign >"$S/installer.ign"
+check "installer.ign through edge: Ignition 3.3.0 with the installer" sh -c "python3 -c 'import json,sys
+c = json.load(open(sys.argv[1])); assert c[\"ignition\"][\"version\"] == \"3.3.0\"
+assert c[\"systemd\"][\"units\"][0][\"name\"] == \"unpack-installer.service\"' '$S/installer.ign'"
+boot "$NODE1_VM" "/boot/ipxe?code=$code" >"$S/boot.ipxe"
+check "the iPXE script through node-1 boots Flatcar with the code" sh -c "status_() { test \"\$(cat '$S/boot-status')\" = 200; }
+  status_ && head -1 '$S/boot.ipxe' | grep -qx '#!ipxe' && grep -q 'flatcar_production_pxe.vmlinuz .*unpack.boot=https://boot.e2e.test unpack.code=$code' '$S/boot.ipxe'"
+boot "$NODE2_VM" "/boot/config?arch=$ARCH&code=$(tr 'A-Z' 'a-z' <<<"$code" | tr -d -)" >"$S/node.ign"
+check "the machine's config through lima-unpack-node2, the code typed loosely" status_is 200
+sh_ "$NODE2_VM" 'cat /tmp/boot-headers' >"$S/node.headers"
+check "its headers: cluster, name, disk and wipe" sh -c "grep -qi '^X-Unpack-Cluster: e2e' '$S/node.headers' &&
+  grep -qi '^X-Unpack-Name: fc-1' '$S/node.headers' && grep -qi '^X-Unpack-Disk: /dev/vda' '$S/node.headers' &&
+  grep -qi '^X-Unpack-Wipe: true' '$S/node.headers'"
+raw_sum=$(sh_ $EDGE_VM "curl -fsS $RELEASES/download/v99.0.0/unpack-99.0.0-$ARCH.raw | sha256sum | cut -d' ' -f1")
+check "the config installs the cluster's unpackd 99.0.0 sysext, with its checksum" python3 -c "import json, sys, base64
+c = json.load(open('$S/node.ign'))
+f = {x['path']: x for x in c['storage']['files']}
+raw = f['/opt/extensions/unpack/unpack-99.0.0-$ARCH.raw']['contents']
+assert raw['source'] == '$RELEASES/download/v99.0.0/unpack-99.0.0-$ARCH.raw', raw
+assert raw['verification']['hash'] == 'sha256-$raw_sum', raw
+join = base64.b64decode(f['/etc/unpack/join']['contents']['source'].split(',', 1)[1]).decode()
+assert join.startswith('https://$EDGE:8443#'), join
+assert c['passwd']['users'][0]['sshAuthorizedKeys'][0].startswith('ssh-ed25519 AAAAC3')"
+sh_ $EDGE_VM 'unpack machine code ls' >"$S/code-ls.txt" 2>&1
+check "code ls: installing, fetched" sh -c "grep fc-1 '$S/code-ls.txt' | grep -q 'installing'"
+sh_ "$NODE1_VM" "curl -sk -m 10 -o /dev/null --resolve boot.e2e.test:443:127.0.0.1 -d state=failed \
+  --data-urlencode 'message=/dev/vda is not empty' 'https://boot.e2e.test/boot/report?code=$code'"
+check "an installer's report shows in code ls" sh -c "unpack_ls() { limactl shell --workdir / $EDGE_VM unpack machine code ls; }
+  unpack_ls 2>/dev/null | grep fc-1 | grep -q 'failed: /dev/vda is not empty'"
+
+for i in $(seq 10); do boot "$NODE2_VM" "/boot/config?arch=$ARCH&code=AAAA-AAA$i" >/dev/null; done
+boot "$NODE2_VM" "/boot/config?arch=$ARCH&code=$code" >/dev/null
+check "10 wrong codes: lima-unpack-node2 refuses even the right one" status_is 429
+boot $EDGE_VM "/boot/config?arch=$ARCH&code=$code" >/dev/null
+check "edge still serves it" status_is 200
+
+short=$(sh_ $EDGE_VM 'unpack machine code create --ttl 1m --join-url https://'$EDGE':8443 2>&1' | sed -n 's/^Install code: //p')
+sleep 65
+boot $EDGE_VM "/boot/config?arch=$ARCH&code=$short" >/dev/null
+check "an expired code is gone (410)" status_is 410
+check "code ls: expired" sh_ $EDGE_VM 'unpack machine code ls 2>/dev/null | grep -q expired'
+
+id=$(awk '/fc-1/ {print $1}' "$S/code-ls.txt")
+check "code rm deletes the code" sh_ $EDGE_VM "unpack machine code rm $id >/dev/null"
+boot $EDGE_VM "/boot/config?arch=$ARCH&code=$code" >/dev/null
+check "a deleted code is unknown" status_is 404
+check "and its join key is revoked" sh_ $EDGE_VM '! sudo unpackd join key list 2>/dev/null | grep -q fc-1'
+sh_ $EDGE_VM 'for id in $(unpack machine code ls 2>/dev/null | awk "NR>1 {print \$1}"); do unpack machine code rm $id; done
+  unpack hook host --unset; unpack rm caddy; unpack caddy cert rm boot; sudo systemctl stop unpack-join-server' \
+  >>"$S/boot.log" 2>&1
 
 [ "${KEEP_VMS:-}" = 1 ] || for vm in $VMS; do limactl delete -f "$vm" >/dev/null 2>&1; done
 echo

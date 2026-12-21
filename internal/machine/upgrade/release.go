@@ -73,6 +73,18 @@ func (s Source) client() *http.Client {
 	return &http.Client{Timeout: 5 * time.Minute}
 }
 
+// BaseURL is where the releases are: DefaultReleaseURL or the configured location.
+func (s Source) BaseURL() string { return s.url() }
+
+// Checksum returns the SHA-256 of a release's file, from the release's checksums.
+func (s Source) Checksum(ctx context.Context, version *semver.Version, name string) (string, error) {
+	sums, err := s.get(ctx, fmt.Sprintf("%s/download/v%s/%s", s.url(), version, ChecksumsFile), 1<<20)
+	if err != nil {
+		return "", fmt.Errorf("download the release's checksums: %w", err)
+	}
+	return checksumOf(sums, name)
+}
+
 // ArchiveName is the release file with unpackd for an architecture.
 func ArchiveName(arch string) string {
 	return "unpackd_linux_" + arch + ".tar.gz"

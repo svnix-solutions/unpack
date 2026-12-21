@@ -75,9 +75,10 @@ Not covered: Flatcar (see the next section) and joining from behind NAT, which n
 ### End-to-end test of Flatcar nodes
 
 `test/e2e-flatcar.sh` checks that [`flatcar/node.bu`](../flatcar/node.bu) works: that a Flatcar machine
-provisioned from it joins the cluster by itself and keeps working after a reboot. It runs on an Apple Silicon
-Mac, needs about 4 GB of free memory and takes about 10 minutes (plus a one-time download of the Flatcar image,
-about 500 MB):
+provisioned from it joins the cluster by itself and keeps working after a reboot. Then it installs a bare machine
+by netboot with an install code. It runs on an Apple Silicon Mac, needs about 6 GB of free memory and takes about
+25 minutes (plus a one-time download of the Flatcar images, about 900 MB, and each run's install downloads Flatcar's
+disk image, about 500 MB):
 
 ```sh
 brew install qemu butane squashfs go
@@ -109,9 +110,17 @@ It checks:
 7. After `fc-node` reboots, the sysext merges again, `unpackd` and the containers come back, and the join agent
    doesn't run again.
 8. Spent and bogus join keys are refused, and the join service stops cleanly.
+9. Install codes: with Caddy, a certificate from a test CA and the hook hostname `boot.fc.test`, a third VM,
+   `fc-pxe`, takes `fc-node`'s place on the link at `192.168.200.3`. It boots Flatcar's PXE kernel with the
+   arguments of the cluster's `/boot/ipxe` script; its live system gets the cluster's `installer.ign`, plus the
+   link's address, the hostname and the test CA (test only). With a code that names a disk with data but doesn't
+   allow wiping, the installer refuses and reports it. With one that does, it installs Flatcar, the VM boots from
+   the disk with the code's SSH key and merged network config, and joins with the cluster's unpackd version. The
+   used code is then refused.
 
 The Flatcar image is cached in `out/flatcar-cache`; set `FLATCAR_VERSION=4757.2.4` to test a specific release.
-To look around, run with `KEEP_VMS=1` and use `ssh -p 2221` (`fc-edge`) or `-p 2222` (`fc-node`) with the key
+To look around, run with `KEEP_VMS=1` and use `ssh -p 2221` (`fc-edge`), `-p 2222` (`fc-node`) or `-p 2223`
+(`fc-pxe`, once installed) with the key
 in the work folder the script prints, as user `core`.
 
 Notes for running Flatcar under QEMU on a Mac:

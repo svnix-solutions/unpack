@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/svnix-solutions/unpack/api/pb"
 	"github.com/svnix-solutions/unpack/pkg/api"
@@ -10,13 +12,33 @@ import (
 )
 
 // ListJoinKeys asks every machine for the keys of its join service. Machines without the service answer with
-// Enabled false; usually one machine runs it.
+// Enabled false; usually one machine runs it. Machines that are down aren't asked: they come back with an Error.
 func (cli *Client) ListJoinKeys(ctx context.Context) ([]api.MachineJoinKeys, error) {
-	resp, err := cli.join.ListJoinKeys(ProxyMachinesContext(ctx, nil), &emptypb.Empty{})
+	// Only machines that may answer: a down machine's request would wait for its connection to time out.
+	machines, err := cli.ListMachines(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list machines: %w", err)
+	}
+	var ids []string
+	var out []api.MachineJoinKeys
+	for _, m := range machines {
+		if m.Machine == nil {
+			continue
+		}
+		if m.State == pb.MachineMember_UP || m.State == pb.MachineMember_SUSPECT {
+			ids = append(ids, m.Machine.Id)
+		} else {
+			out = append(out, api.MachineJoinKeys{MachineID: m.Machine.Id, MachineName: m.Machine.Name,
+				Error: "the machine is " + strings.ToLower(m.State.String())})
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	resp, err := cli.join.ListJoinKeys(ProxyMachinesContext(ctx, ids), &emptypb.Empty{})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.MachineJoinKeys, 0, len(resp.Messages))
 	for _, m := range resp.Messages {
 		mk := api.MachineJoinKeys{Enabled: m.Enabled, Keys: make([]api.JoinKey, 0, len(m.Keys))}
 		if m.Metadata != nil {

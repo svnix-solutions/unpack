@@ -4,7 +4,8 @@
 #   test/lima-release.sh VERSION [broken|tampered|prerelease]
 #
 # The server runs on unpack-edge at port 8790 (started here if it isn't running), laid out like GitHub's releases:
-# /download/vVERSION/unpackd_linux_ARCH.tar.gz and checksums.txt, and /releases.json listing them. The machines' unpackd
+# /download/vVERSION/unpackd_linux_ARCH.tar.gz, the Flatcar sysext image unpack-VERSION-ARCH.raw (with mksquashfs) and
+# checksums.txt, and /releases.json listing them. The machines' unpackd
 # find it with --release-url, which test/e2e-lima.sh sets. VERSION is this checkout's unpackd, built with that version.
 # A broken release's unpackd reports its version but never starts; a tampered one doesn't match its checksum; a
 # pre-release is only listed, as such.
@@ -27,10 +28,14 @@ if [ "$KIND" != prerelease ]; then
       -ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=$V" -o "$W/bin/unpackd" ./cmd/unpackd)
   fi
   tar -C "$W/bin" -czf "$W/v$V/unpackd_linux_$ARCH.tar.gz" unpackd
+  if [ -z "$KIND" ] && command -v mksquashfs >/dev/null; then
+    (cd "$W/v$V" && "$REPO/flatcar/build-sysext.sh" "$W/bin/unpackd" "$V" "$ARCH" >/dev/null)
+  fi
   if [ "$KIND" = tampered ]; then
     echo "$(printf '0%.0s' $(seq 64))  unpackd_linux_$ARCH.tar.gz" >"$W/v$V/checksums.txt"
   else
-    (cd "$W/v$V" && shasum -a 256 "unpackd_linux_$ARCH.tar.gz" >checksums.txt)
+    (cd "$W/v$V" && shasum -a 256 unpackd_linux_"$ARCH".tar.gz unpack-*.raw >checksums.txt 2>/dev/null ||
+      shasum -a 256 "unpackd_linux_$ARCH.tar.gz" >checksums.txt)
   fi
 fi
 tar -C "$W" -czf "$W/release.tgz" "v$V"

@@ -58,8 +58,13 @@ var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,122}$`)
 // hostnamePattern is a DNS name with at least two labels.
 var hostnamePattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// Reserved names a hook can't have, because their paths serve something else: boot serves Flatcar installs.
+var Reserved = []string{"boot"}
+
 // ValidName reports whether name can name a hook.
-func ValidName(name string) bool { return namePattern.MatchString(name) }
+func ValidName(name string) bool {
+	return namePattern.MatchString(name) && !slices.Contains(Reserved, name)
+}
 
 // Keyspace is the part of the cluster store keyspace the hooks use. Delivery values must be sealed by it.
 type Keyspace interface {
@@ -309,10 +314,17 @@ type Receiver struct {
 	log    *slog.Logger
 }
 
-// NewReceiver returns a receiver for s on addr's Port.
-func NewReceiver(s *Server, addr netip.Addr) *Receiver {
+// NewReceiver returns a receiver for s on addr's Port. Requests under prefix go to other instead, when it's set.
+func NewReceiver(s *Server, addr netip.Addr, prefix string, other http.Handler) *Receiver {
+	var h http.Handler = s
+	if other != nil {
+		mux := http.NewServeMux()
+		mux.Handle("/", s)
+		mux.Handle(prefix, other)
+		h = mux
+	}
 	return &Receiver{
-		server: &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		server: &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 			WriteTimeout: 30 * time.Second},
 		addr: addr,
 		log:  s.log,

@@ -31,7 +31,10 @@ The sender signs a delivery one of two ways:
   - GitHub, Gitea and Forgejo: a webhook secret, sent as an X-Hub-Signature-256 HMAC of the body;
   - GitLab: a secret token, sent as X-Gitlab-Token.
 
-At most 100 deliveries of 1 MiB each are kept for a hook; further ones are refused until some are collected.`,
+At most 100 deliveries of 1 MiB each are kept for a hook; further ones are refused until some are collected.
+
+The same hostname serves the boot files of Flatcar installs under /boot/ ('unpack machine code'), so no hook can
+be called boot.`,
 	}
 	cmd.AddCommand(newHostCommand(), newAddCommand(), newListCommand(), newRmCommand())
 	return cmd
@@ -105,7 +108,7 @@ give the sender. The secret isn't shown again. Running it for an existing hook r
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if !hooks.ValidName(name) {
-				return fmt.Errorf("%q isn't a hook name: use letters, digits, '.', '_' and '-'", name)
+				return fmt.Errorf("%q isn't a hook name: use letters, digits, '.', '_' and '-', and not boot", name)
 			}
 			c, err := connect(cmd.Context(), cmd)
 			if err != nil {
