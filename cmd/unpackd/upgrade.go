@@ -33,6 +33,7 @@ func newUpgradeCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a.Restart = upgrade.SystemctlRestart
 			a.MainPID = upgrade.SystemctlMainPID
+			a.Refresh = upgrade.SystemdSysextRefresh
 			a.RunningVersion = func(ctx context.Context) (string, error) { return runningVersion(ctx, sock) }
 			a.Timeout = 90 * time.Second
 			a.Stable = 5 * time.Second
@@ -45,6 +46,8 @@ func newUpgradeCommand() *cobra.Command {
 	f.StringVar(&a.Target, "target", "", "Path of the unpackd binary the unit runs.")
 	f.StringVar(&a.From, "from", "", "Version running now.")
 	f.StringVar(&a.To, "to", "", "Version to upgrade to.")
+	f.StringVar(&a.Sysext, "sysext", "", "System extension link of unpackd's image, on Flatcar.")
+	f.StringVar(&a.Image, "image", "", "File name of the new system extension image, with --sysext.")
 	f.StringVar(&sock, "socket", machine.DefaultClusterAPISockPath, "unpackd's API socket.")
 	for _, name := range []string{"dir", "target", "from", "to"} {
 		_ = apply.MarkFlagRequired(name)

@@ -154,8 +154,10 @@ installing, joined, used up, expired or revoked), its last fetch and the install
 - **Flatcar** updates are downloaded but never applied automatically (`REBOOT_STRATEGY=off`). Reboot nodes
   yourself, one at a time, so the cluster keeps running. Until a node reboots, it doesn't get OS security
   fixes.
-- **unpackd** doesn't update itself on Flatcar. To update a node, put the new `.raw` file in
-  `/opt/extensions/unpack/`, point `/etc/extensions/unpack.raw` at it, then run
+- **unpackd** upgrades its system extension image with `unpack machine upgrade`, or Upgrade in the console, as on
+  other machines ([Operations](operations.md#upgrades)). It rolls back to the old image if the new unpackd doesn't
+  come up. unpackd from before Flatcar upgrades can't do this: update such a node once by hand. Put the new
+  `.raw` file in `/opt/extensions/unpack/`, point `/etc/extensions/unpack.raw` at it, then run
   `sudo systemd-sysext refresh && sudo systemctl restart unpack`. Don't use `scripts/install.sh` on Flatcar:
   it installs to `/usr/local/bin`, which the Flatcar units don't use.
 

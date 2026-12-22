@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver"
+	"github.com/svnix-solutions/unpack/flatcar"
 )
 
 const (
@@ -161,6 +162,37 @@ func (s Source) Download(ctx context.Context, version *semver.Version, arch, pat
 		return fmt.Errorf("%s doesn't match the release's checksum: got %s, want %s", name, got, want)
 	}
 	return extractBinary(archive, "unpackd", path)
+}
+
+// squashfsMagic starts a squashfs file system, which is what unpackd's system extension images are.
+var squashfsMagic = []byte("hsqs")
+
+// DownloadSysext downloads unpackd's system extension image of a release for an architecture to path, checked
+// against the release's checksums.
+func (s Source) DownloadSysext(ctx context.Context, version *semver.Version, arch, path string) error {
+	base := fmt.Sprintf("%s/download/v%s/", s.url(), version)
+	name := flatcar.SysextName(version.String(), arch)
+
+	sums, err := s.get(ctx, base+ChecksumsFile, 1<<20)
+	if err != nil {
+		return fmt.Errorf("download the release's checksums: %w", err)
+	}
+	want, err := checksumOf(sums, name)
+	if err != nil {
+		return err
+	}
+	image, err := s.get(ctx, base+name, maxArchiveSize)
+	if err != nil {
+		return fmt.Errorf("download unpackd's system extension image: %w", err)
+	}
+	sum := sha256.Sum256(image)
+	if got := hex.EncodeToString(sum[:]); got != want {
+		return fmt.Errorf("%s doesn't match the release's checksum: got %s, want %s", name, got, want)
+	}
+	if !bytes.HasPrefix(image, squashfsMagic) {
+		return fmt.Errorf("%s isn't a system extension image", name)
+	}
+	return writeFile(path, bytes.NewReader(image), 0o644)
 }
 
 func (s Source) get(ctx context.Context, url string, limit int64) ([]byte, error) {

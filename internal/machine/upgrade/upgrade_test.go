@@ -149,6 +149,7 @@ func TestDownload(t *testing.T) {
 
 type fakeSystem struct {
 	exe, unit, osID string
+	sysext          string
 	unitErr         error
 	version         string
 	versionErr      error
@@ -159,6 +160,7 @@ type fakeSystem struct {
 func (f *fakeSystem) Executable() (string, error) { return f.exe, nil }
 func (f *fakeSystem) Unit() (string, error)       { return f.unit, f.unitErr }
 func (f *fakeSystem) OSID() string                { return f.osID }
+func (f *fakeSystem) Sysext() string              { return f.sysext }
 func (f *fakeSystem) BinaryVersion(context.Context, string) (string, error) {
 	return f.version, f.versionErr
 }
@@ -254,8 +256,8 @@ func TestUpgradeDaemonRefusals(t *testing.T) {
 		{name: "newest already", version: "0.3.0", code: codes.FailedPrecondition,
 			want: "unpackd 0.3.0 is already the newest release"},
 		{name: "not a version", version: "0.1.0", req: "latest", code: codes.InvalidArgument, want: `"latest" isn't a version`},
-		{name: "flatcar", version: "0.1.0", sys: &fakeSystem{osID: "flatcar"}, code: codes.FailedPrecondition,
-			want: "unpackd on Flatcar comes from a system extension"},
+		{name: "flatcar without the extension", version: "0.1.0", sys: &fakeSystem{osID: "flatcar"},
+			code: codes.FailedPrecondition, want: "unpackd on Flatcar must come from the unpack system extension"},
 		{name: "system path", version: "0.1.0", sys: &fakeSystem{exe: "/usr/bin/unpackd"}, code: codes.FailedPrecondition,
 			want: "unpackd is at /usr/bin/unpackd, which belongs to the system"},
 		{name: "no systemd", version: "0.1.0", code: codes.FailedPrecondition,
@@ -497,4 +499,153 @@ func TestReleaseListCache(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, 3, other.n)
+}
+
+// sysextRelease returns the files of a release with a system extension image of content, and its checksums.
+func sysextRelease(version, content string) map[string][]byte {
+	name := "unpack-" + version + "-amd64.raw"
+	sum := sha256.Sum256([]byte(content))
+	return map[string][]byte{
+		"v" + version + "/" + name:          []byte(content),
+		"v" + version + "/" + ChecksumsFile: []byte(hex.EncodeToString(sum[:]) + "  " + name + "\n"),
+	}
+}
+
+func TestUpgradeDaemonSysext(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	files := sysextRelease("0.3.0", "hsqs new image")
+	for k, v := range sysextRelease("0.2.0", "not an image") {
+		files[k] = v
+	}
+	sys := &fakeSystem{osID: "flatcar", sysext: "/etc/extensions/unpack.raw", exe: "/usr/bin/unpackd"}
+	s, dataDir := newTestServer(t, "0.1.0", sys, files)
+
+	resp, err := s.ListReleases(ctx, &emptypb.Empty{})
+	require.NoError(t, err)
+	assert.True(t, resp.CanUpgrade, "a Flatcar machine whose unpackd comes from the extension upgrades: %s", resp.Reason)
+
+	st, err := s.UpgradeDaemon(ctx, &pb.UpgradeDaemonRequest{Version: "0.2.0"})
+	require.NoError(t, err)
+	assert.Equal(t, pb.UpgradeStatus_FAILED, st.State)
+	assert.Contains(t, st.Error, "unpack-0.2.0-amd64.raw isn't a system extension image")
+	assert.Nil(t, sys.applied)
+
+	// The running binary is under /usr here, so the test copies a stand-in.
+	sys.exe = filepath.Join(t.TempDir(), "unpackd")
+	require.NoError(t, os.WriteFile(sys.exe, []byte("old unpackd"), 0o755))
+	st, err = s.UpgradeDaemon(ctx, &pb.UpgradeDaemonRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, pb.UpgradeStatus_RESTARTING, st.State, st.Error)
+	dir := filepath.Join(dataDir, DirName)
+	b, err := os.ReadFile(filepath.Join(dir, newSysext))
+	require.NoError(t, err)
+	assert.Equal(t, "hsqs new image", string(b))
+	assert.NoFileExists(t, filepath.Join(dir, newBinary))
+	assert.Equal(t, filepath.Join(dir, oldBinary), sys.applyBinary, "a copy of the running unpackd applies it")
+	assert.Equal(t, []string{"upgrade", "apply", "--dir", dir, "--unit", "unpack.service", "--target", sys.exe,
+		"--from", "0.1.0", "--to", "0.3.0", "--sysext", "/etc/extensions/unpack.raw", "--image",
+		"unpack-0.3.0-amd64.raw"}, sys.applied)
+}
+
+func TestDownloadSysext(t *testing.T) {
+	t.Parallel()
+	files := sysextRelease("0.3.0", "hsqs image")
+	files["v0.3.0/unpack-0.3.0-arm64.raw"] = []byte("hsqs tampered")
+	sum := sha256.Sum256([]byte("hsqs image"))
+	files["v0.3.0/"+ChecksumsFile] = append(files["v0.3.0/"+ChecksumsFile],
+		[]byte(hex.EncodeToString(sum[:])+"  unpack-0.3.0-arm64.raw\n")...)
+	srv := releaseServer(t, index, files)
+	src := Source{URL: srv.URL}
+	dir := t.TempDir()
+
+	path := filepath.Join(dir, "unpack.raw")
+	require.NoError(t, src.DownloadSysext(context.Background(), semver.MustParse("0.3.0"), "amd64", path))
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "hsqs image", string(b))
+
+	err = src.DownloadSysext(context.Background(), semver.MustParse("0.3.0"), "arm64", filepath.Join(dir, "bad"))
+	assert.ErrorContains(t, err, "unpack-0.3.0-arm64.raw doesn't match the release's checksum")
+	assert.NoFileExists(t, filepath.Join(dir, "bad"))
+}
+
+// newSysextApplier sets up Flatcar's layout: the link in etc points at the old image in opt, next to an older one,
+// and the downloaded image is in the upgrade directory. Restarting the unit runs the image the link points at.
+func newSysextApplier(t *testing.T, u *fakeUnit, refreshes *int, refreshErr error) (Applier, string) {
+	t.Helper()
+	a := newApplier(t, u)
+	opt := t.TempDir()
+	for name, content := range map[string]string{"unpack-0.0.9-amd64.raw": "older", "unpack-0.1.0-amd64.raw": "old"} {
+		require.NoError(t, os.WriteFile(filepath.Join(opt, name), []byte(content), 0o644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(a.Dir, newSysext), []byte("new"), 0o644))
+	link := filepath.Join(t.TempDir(), "unpack.raw")
+	require.NoError(t, os.Symlink(filepath.Join(opt, "unpack-0.1.0-amd64.raw"), link))
+	u.target = link
+	a.Target = "/usr/bin/unpackd"
+	a.Sysext, a.Image = link, "unpack-0.2.0-amd64.raw"
+	a.Refresh = func(context.Context) error {
+		*refreshes++
+		return refreshErr
+	}
+	return a, opt
+}
+
+func TestApplySysext(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("upgraded", func(t *testing.T) {
+		t.Parallel()
+		u := &fakeUnit{versions: map[string]string{"old": "0.1.0", "new": "0.2.0"}}
+		var refreshes int
+		a, opt := newSysextApplier(t, u, &refreshes, nil)
+		require.NoError(t, a.Run(ctx))
+		target, err := os.Readlink(a.Sysext)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(opt, "unpack-0.2.0-amd64.raw"), target)
+		assert.Equal(t, 1, refreshes)
+		assert.Equal(t, "0.2.0", u.running)
+		assert.FileExists(t, filepath.Join(opt, "unpack-0.1.0-amd64.raw"), "the old image is kept")
+		assert.NoFileExists(t, filepath.Join(opt, "unpack-0.0.9-amd64.raw"), "older images are removed")
+		assert.NoFileExists(t, filepath.Join(a.Dir, newSysext))
+		st, err := readStatus(a.Dir)
+		require.NoError(t, err)
+		assert.Equal(t, pb.UpgradeStatus_SUCCEEDED, st.State)
+	})
+
+	t.Run("doesn't start: rolled back", func(t *testing.T) {
+		t.Parallel()
+		u := &fakeUnit{versions: map[string]string{"old": "0.1.0"}}
+		var refreshes int
+		a, opt := newSysextApplier(t, u, &refreshes, nil)
+		err := a.Run(ctx)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "0.1.0 is running again")
+		target, err := os.Readlink(a.Sysext)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(opt, "unpack-0.1.0-amd64.raw"), target)
+		assert.Equal(t, 2, refreshes, "merged again with the old image")
+		assert.Equal(t, "0.1.0", u.running)
+		st, err := readStatus(a.Dir)
+		require.NoError(t, err)
+		assert.True(t, st.RolledBack)
+	})
+
+	t.Run("refresh fails: the link goes back", func(t *testing.T) {
+		t.Parallel()
+		u := &fakeUnit{versions: map[string]string{"old": "0.1.0", "new": "0.2.0"}}
+		var refreshes int
+		a, opt := newSysextApplier(t, u, &refreshes, errors.New("systemd-sysext refresh: exit status 1"))
+		err := a.Run(ctx)
+		require.ErrorContains(t, err, "systemd-sysext refresh")
+		target, err := os.Readlink(a.Sysext)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(opt, "unpack-0.1.0-amd64.raw"), target)
+		assert.Equal(t, 0, u.restarts, "unpackd isn't restarted")
+		st, err := readStatus(a.Dir)
+		require.NoError(t, err)
+		assert.Equal(t, pb.UpgradeStatus_FAILED, st.State)
+	})
 }

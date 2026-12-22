@@ -76,7 +76,8 @@ Not covered: Flatcar (see the next section) and joining from behind NAT, which n
 
 `test/e2e-flatcar.sh` checks that [`flatcar/node.bu`](../flatcar/node.bu) works: that a Flatcar machine
 provisioned from it joins the cluster by itself and keeps working after a reboot. Then it installs a bare machine
-by netboot and from a USB installer image, with install codes. It runs on an Apple Silicon Mac, needs about 6 GB of free memory and takes about
+by netboot and from a USB installer image, with install codes, and upgrades unpackd through its sysext image.
+It runs on an Apple Silicon Mac, needs about 6 GB of free memory and takes about
 35 minutes (plus a one-time download of the Flatcar images, about 1.3 GB, and each run's two installs download
 Flatcar's disk image, about 500 MB each):
 
@@ -123,6 +124,11 @@ It checks:
     the menu, the installer asks for a code without a disk, which is typed on the serial console, shows the
     cluster's name, lists the disks without the stick, and asks for `wipe` for the disk with data. It installs
     Flatcar, and the machine boots from its disk and joins as `fc-usb-1`.
+11. Upgrades: the Mac's release server gets releases `99.0.0` (this build) and `98.0.0`, whose `unpackd` reports
+    its version but never starts, as sysext images with checksums. `fc-edge` lists both. Upgrading to `98.0.0`
+    rolls back to the old image; upgrading to the newest points `/etc/extensions/unpack.raw` at `99.0.0`'s image,
+    keeps the old one, removes the broken one, and leaves `fc-edge`'s containers running. After a reboot,
+    `fc-edge` still runs `99.0.0`.
 
 The Flatcar images are cached in `out/flatcar-cache`; set `FLATCAR_VERSION=4757.2.4` to test a specific release.
 To look around, run with `KEEP_VMS=1` and use `ssh -p 2221` (`fc-edge`), `-p 2222` (`fc-node`) or `-p 2223`

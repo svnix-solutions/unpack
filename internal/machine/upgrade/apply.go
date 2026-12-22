@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,14 +22,24 @@ const statusFile = "status.json"
 
 // Applier replaces unpackd with the downloaded binary and restarts it, outside the daemon. If the new unpackd
 // doesn't come up with the new version, it puts the old binary back and restarts that.
+//
+// On Flatcar, unpackd comes from a system extension image: Sysext is the link systemd-sysext merges it from. The
+// Applier then puts the new image next to the one the link points at, points the link at it, refreshes the system
+// extensions and restarts unpackd. Rolling back points the link at the old image again. The old image is kept.
 type Applier struct {
-	// Dir holds the new and the old binary and the status, as UpgradeDaemon left them.
+	// Dir holds the new and the old binary (or image) and the status, as UpgradeDaemon left them.
 	Dir string
 	// Unit is the systemd unit running unpackd.
 	Unit string
-	// Target is the path of the unpackd binary that the unit runs.
+	// Target is the path of the unpackd binary that the unit runs. Unused with Sysext.
 	Target   string
 	From, To string
+
+	// Sysext is the system extension link of unpackd's image, such as /etc/extensions/unpack.raw, and Image the
+	// file name the new image gets next to the current one.
+	Sysext, Image string
+	// Refresh merges the system extensions again, after their links change.
+	Refresh func(ctx context.Context) error
 
 	// Restart restarts the unit and returns once it's started, or failed to.
 	Restart func(ctx context.Context, unit string) error
@@ -68,22 +79,27 @@ func (a Applier) Run(ctx context.Context) error {
 		return err
 	}
 
-	newPath := filepath.Join(a.Dir, newBinary)
-	oldPath := filepath.Join(a.Dir, oldBinary)
-	if err = copyFile(newPath, a.Target, 0o755); err != nil {
-		return finish(fmt.Errorf("replace %s: %w", a.Target, err), false)
+	install, restore, done := a.binarySteps()
+	if a.Sysext != "" {
+		install, restore, done, err = a.sysextSteps()
+		if err != nil {
+			return finish(err, false)
+		}
 	}
-	slog.Info("Replaced unpackd, restarting it.", "path", a.Target, "unit", a.Unit, "version", a.To)
+	if err = install(ctx); err != nil {
+		return finish(err, false)
+	}
+	slog.Info("Replaced unpackd, restarting it.", "unit", a.Unit, "version", a.To)
 
 	upErr := a.restartAndWait(ctx, a.To)
 	if upErr == nil {
-		_ = os.Remove(newPath)
+		done()
 		slog.Info("Upgraded unpackd.", "from", a.From, "to", a.To)
 		return finish(nil, false)
 	}
 
 	slog.Error("The new unpackd didn't come up, rolling back.", "err", upErr)
-	if err = copyFile(oldPath, a.Target, 0o755); err != nil {
+	if err = restore(ctx); err != nil {
 		return finish(fmt.Errorf("the new unpackd didn't come up (%w), and putting %s back failed: %w", upErr, a.From,
 			err), false)
 	}
@@ -93,6 +109,103 @@ func (a Applier) Run(ctx context.Context) error {
 	}
 	return finish(fmt.Errorf("the new unpackd didn't come up: %s. %s is running again",
 		strings.TrimRight(upErr.Error(), "."), a.From), true)
+}
+
+// binarySteps replace the binary the unit runs with the downloaded one, and put the old one back.
+func (a Applier) binarySteps() (install, restore func(context.Context) error, done func()) {
+	newPath := filepath.Join(a.Dir, newBinary)
+	install = func(context.Context) error {
+		if err := copyFile(newPath, a.Target, 0o755); err != nil {
+			return fmt.Errorf("replace %s: %w", a.Target, err)
+		}
+		return nil
+	}
+	restore = func(context.Context) error { return copyFile(filepath.Join(a.Dir, oldBinary), a.Target, 0o755) }
+	return install, restore, func() { _ = os.Remove(newPath) }
+}
+
+// sysextSteps point the system extension link at the downloaded image, and back at the old one. Once the new one
+// runs, images other than the new and the old one are removed.
+func (a Applier) sysextSteps() (install, restore func(context.Context) error, done func(), err error) {
+	if a.Refresh == nil || a.Image == "" || filepath.Base(a.Image) != a.Image {
+		return nil, nil, nil, errors.New("upgrading a system extension needs the image's file name and a refresh")
+	}
+	oldImage, err := os.Readlink(a.Sysext)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("read the system extension link %s: %w", a.Sysext, err)
+	}
+	if !filepath.IsAbs(oldImage) {
+		oldImage = filepath.Join(filepath.Dir(a.Sysext), oldImage)
+	}
+	newImage := filepath.Join(filepath.Dir(oldImage), a.Image)
+	if newImage == oldImage {
+		return nil, nil, nil, fmt.Errorf("%s already points at %s", a.Sysext, newImage)
+	}
+	downloaded := filepath.Join(a.Dir, newSysext)
+	install = func(ctx context.Context) error {
+		if err := copyFile(downloaded, newImage, 0o644); err != nil {
+			return fmt.Errorf("put the new image at %s: %w", newImage, err)
+		}
+		if err := relink(a.Sysext, newImage); err != nil {
+			return err
+		}
+		if err := a.Refresh(ctx); err != nil {
+			// The old image may no longer be merged: point back at it and merge it again before giving up.
+			if rerr := relink(a.Sysext, oldImage); rerr == nil {
+				_ = a.Refresh(ctx)
+			}
+			return err
+		}
+		return nil
+	}
+	restore = func(ctx context.Context) error {
+		if err := relink(a.Sysext, oldImage); err != nil {
+			return err
+		}
+		return a.Refresh(ctx)
+	}
+	done = func() {
+		_ = os.Remove(downloaded)
+		pruneImages(filepath.Dir(newImage), newImage, oldImage)
+	}
+	return install, restore, done, nil
+}
+
+// relink points the symlink at link to target, replacing it in one step.
+func relink(link, target string) error {
+	tmp := link + ".new"
+	_ = os.Remove(tmp)
+	if err := os.Symlink(target, tmp); err != nil {
+		return fmt.Errorf("point %s at %s: %w", link, target, err)
+	}
+	if err := os.Rename(tmp, link); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("point %s at %s: %w", link, target, err)
+	}
+	return nil
+}
+
+// pruneImages removes unpackd's images in dir other than keep.
+func pruneImages(dir string, keep ...string) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "unpack-*.raw"))
+	for _, m := range matches {
+		if !slices.Contains(keep, m) {
+			if err := os.Remove(m); err == nil {
+				slog.Info("Removed an old unpackd image.", "path", m)
+			}
+		}
+	}
+}
+
+// SystemdSysextRefresh merges the system extensions again.
+func SystemdSysextRefresh(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "systemd-sysext", "refresh").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemd-sysext refresh: %w: %s", err, strings.Join(strings.Fields(string(out)), " "))
+	}
+	return nil
 }
 
 // restartAndWait restarts the unit and waits for unpackd to answer with version, then to keep running.
