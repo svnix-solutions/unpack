@@ -28,15 +28,15 @@ func NewUpgradeCommand() *cobra.Command {
 		Long: `Upgrade unpackd on a machine, or on all of them, to a newer release.
 
 The machine downloads the release for its architecture from GitHub, checks it
-against the release's checksums, then replaces unpackd and restarts it. If the
-new unpackd doesn't come up, the machine goes back to the old one. Containers
+against the release's checksums, then replaces unpackd and restarts it. On
+Flatcar, it replaces unpackd's system extension image instead. If the new
+unpackd doesn't come up, the machine goes back to the old one. Containers
 keep running; the machine's cluster DNS and API pause for a few seconds.
 
 With --all, machines upgrade one at a time, each once the one before is back,
 and the machine this command connects through goes last. It stops at the first
 failure. Machines that are down, already up to date, or can't upgrade
-themselves (such as Flatcar, where unpackd comes from a system extension) are
-skipped.
+themselves (such as unpackd installed by a package manager) are skipped.
 
 Upgrades only go to newer versions.`,
 		Example: `  # Show each machine's version and the newer releases.

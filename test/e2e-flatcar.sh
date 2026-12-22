@@ -424,6 +424,55 @@ check "the machine boots from its disk" wait_for 300 vssh pxe true
 check "fc-usb-1 joins and is Up in the cluster" wait_for 600 sh -c "'$U' machine ls 2>/dev/null | grep -q 'fc-usb-1 *Up'"
 check "code ls: the code joined fc-usb-1" sh -c "'$U' machine code ls 2>/dev/null | grep joined | grep -q fc-usb-1"
 
+echo "== 12. Upgrade unpackd on Flatcar, through its system extension"
+# fc-edge finds releases on this Mac's release server (its --release-url): 99.0.0 is this build, and 98.0.0's
+# unpackd reports its version but never starts. Each is a sysext image with its checksum, as a release has.
+(
+  cd "$REPO" || exit 1
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
+    -ldflags "-X github.com/svnix-solutions/unpack/internal/version.version=99.0.0" -o "$W/linux-99/unpackd" ./cmd/unpackd
+) && mkdir -p "$W/linux-98" "$W/www/download/v99.0.0" "$W/www/download/v98.0.0" &&
+  printf '#!/bin/sh\n[ "$1" = version ] && { echo 98.0.0; exit 0; }\nexit 1\n' >"$W/linux-98/unpackd" &&
+  chmod +x "$W/linux-98/unpackd" &&
+  for v in 99 98; do
+    (cd "$W/www/download/v$v.0.0" && "$REPO/flatcar/build-sysext.sh" "$W/linux-$v/unpackd" "$v.0.0" arm64 >/dev/null &&
+      shasum -a 256 "unpack-$v.0.0-arm64.raw" >checksums.txt) || exit 1
+  done &&
+  printf '[{"tag_name": "v99.0.0", "published_at": "2026-12-21T12:00:00Z", "html_url": "https://example.com/v99.0.0"},
+{"tag_name": "v98.0.0", "published_at": "2026-12-20T12:00:00Z", "html_url": "https://example.com/v98.0.0"}]\n' \
+    >"$W/www/releases.json"
+check "releases 99.0.0 and 98.0.0 (broken) on the release server" test -s "$W/www/download/v98.0.0/checksums.txt"
+link() { vssh edge 'readlink /etc/extensions/unpack.raw'; }
+containers=$(vssh edge 'docker ps -q --no-trunc | sort')
+
+"$U" machine upgrade --check >"$W/upgrade-check.txt" 2>&1
+check "--check: fc-edge, on Flatcar, can upgrade to 99.0.0 and 98.0.0" \
+  sh -c "grep -E 'fc-edge ' '$W/upgrade-check.txt' | grep -q '99.0.0, 98.0.0' && ! grep -E 'fc-edge ' '$W/upgrade-check.txt' | grep -qi flatcar"
+
+"$U" machine upgrade fc-edge --version 98.0.0 -y >"$W/upgrade-98.log" 2>&1
+check "an unpackd that doesn't start is rolled back" \
+  grep -q "the new unpackd didn't come up.*$VERSION is running again" "$W/upgrade-98.log"
+check "the link points at the old image again, and unpackd is $VERSION" vssh edge \
+  "[ \"\$(readlink /etc/extensions/unpack.raw)\" = /opt/extensions/unpack/unpack-$VERSION-arm64.raw ] &&
+   [ \"\$(/usr/bin/unpackd version -o '{{.Version}}')\" = $VERSION ] && systemctl is-active -q unpack"
+
+"$U" machine upgrade fc-edge -y >"$W/upgrade-99.log" 2>&1
+check "fc-edge upgrades to the newest release, 99.0.0" grep -q "runs unpackd 99.0.0\." "$W/upgrade-99.log"
+check "the link points at the new image; the old one is kept, the broken one removed" vssh edge \
+  "[ \"\$(readlink /etc/extensions/unpack.raw)\" = /opt/extensions/unpack/unpack-99.0.0-arm64.raw ] &&
+   test -f /opt/extensions/unpack/unpack-$VERSION-arm64.raw && ! test -e /opt/extensions/unpack/unpack-98.0.0-arm64.raw"
+check "systemd-sysext merged it: /usr/bin/unpackd is 99.0.0" \
+  vssh edge "[ \"\$(/usr/bin/unpackd version -o '{{.Version}}')\" = 99.0.0 ]"
+check "fc-edge's containers kept running" sh -c "[ \"\$(ssh ${SSH_OPTS[*]} -p 2221 core@127.0.0.1 'docker ps -q --no-trunc | sort')\" = '$containers' ]"
+check "fc-edge is Up on 99.0.0" wait_for 60 sh -c "'$U' machine ls 2>/dev/null | grep -E 'fc-edge ' | grep ' Up ' | grep -q 99.0.0"
+
+boot=$(vssh edge 'cat /proc/sys/kernel/random/boot_id')
+vssh edge 'sudo systemctl reboot' || true
+sleep 15
+check "fc-edge comes back from a reboot" wait_for 300 sh -c "[ \"\$(ssh ${SSH_OPTS[*]} -p 2221 core@127.0.0.1 cat /proc/sys/kernel/random/boot_id)\" != '$boot' ]"
+check "after the reboot it still runs 99.0.0 from the new image" wait_for 180 sh -c \
+  "'$U' machine ls 2>/dev/null | grep -E 'fc-edge ' | grep ' Up ' | grep -q 99.0.0"
+
 echo
 if [ $fails = 0 ]; then echo "ALL PASSED"; else echo "$fails FAILED, logs and VM consoles in $W"; fi
 exit $fails

@@ -79,7 +79,7 @@ again. Volumes don't move: to move one, snapshot it and restore it on another ma
 
 ## Upgrades
 
-- **unpackd** on regular Linux machines upgrades itself from a GitHub release:
+- **unpackd** upgrades itself from a GitHub release, on regular Linux machines and on Flatcar:
 
   ```sh
   unpack machine upgrade --check                # each machine's version and the newer releases
@@ -94,6 +94,11 @@ again. Volumes don't move: to move one, snapshot it and restore it on another ma
   `/var/lib/unpack/upgrade/unpackd.old`. Containers keep running; the machine's cluster DNS and API pause for a
   few seconds.
 
+  On Flatcar, unpackd comes from a system extension: the machine downloads the release's
+  `unpack-<version>-<arch>.raw` instead, checks it the same way, puts it in `/opt/extensions/unpack/`, points
+  `/etc/extensions/unpack.raw` at it and runs `systemd-sysext refresh` before restarting unpackd. Rolling back
+  points the link at the old image again. The old image is kept, and older ones are removed.
+
   `--all` goes one machine at a time, each once the one before is back, with the machine the CLI connects through
   last, and stops at the first failure. It skips machines that are down, already up to date, or can't upgrade
   themselves. Upgrades only go to newer versions. To find releases somewhere else, such as a mirror, start unpackd
@@ -101,8 +106,8 @@ again. Volumes don't move: to move one, snapshot it and restore it on another ma
   API's format.
 
   unpackd from before upgrades existed, and machines without systemd, upgrade by running `scripts/install.sh`
-  again with `UNPACK_VERSION=X.Y.Z`. On Flatcar, unpackd comes from a system extension and can't upgrade itself:
-  see [Flatcar nodes](flatcar.md#updates).
+  again with `UNPACK_VERSION=X.Y.Z`. On Flatcar, unpackd from before Flatcar upgrades says it can't upgrade
+  itself: update it once by hand, as [Flatcar nodes](flatcar.md#updates) shows.
 - **Caddy**: `unpack caddy deploy` upgrades it on all machines with a rolling update.
 - **The CLI**: install the new release. Every request carries the client's version and the minimum daemon
   version it needs, and the daemon rejects incompatible requests (it accepts clients from API version 0.20.0

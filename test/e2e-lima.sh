@@ -47,13 +47,24 @@ for vm in $VMS; do
 done
 wait
 # The Corrosion image is pulled ahead: on a fresh machine, pulling it during the daemon's first start can make
-# that start time out.
-for vm in $VMS; do
-  sh_ "$vm" 'curl -fsSL https://get.docker.com | sudo sh >/dev/null 2>&1 &&
-    sudo apt-get install -y -qq wireguard-tools python3-pip bind9-dnsutils >/dev/null 2>&1 && sudo usermod -aG docker $USER &&
-    sudo docker pull -q ghcr.io/unlabs-dev/corrosion:2026.6.15 >/dev/null' &
-done
+# that start time out. Downloads sometimes fail, so each machine gets three tries, and the run stops if one
+# still isn't ready.
+setup_vm() {
+  for try in 1 2 3; do
+    sh_ "$1" '{ command -v docker >/dev/null || curl -fsSL https://get.docker.com | sudo sh; } &&
+      sudo apt-get install -y -qq wireguard-tools python3-pip bind9-dnsutils && sudo usermod -aG docker $USER &&
+      sudo docker pull -q ghcr.io/unlabs-dev/corrosion:2026.6.15' >>"$S/setup-$1.log" 2>&1 && return 0
+    echo "setting up $1 failed (try $try), see $S/setup-$1.log"
+    sleep 10
+  done
+  return 1
+}
+for vm in $VMS; do setup_vm "$vm" & done
 wait
+for vm in $VMS; do
+  sh_ "$vm" 'sudo docker image inspect ghcr.io/unlabs-dev/corrosion:2026.6.15 >/dev/null 2>&1' ||
+    { echo "$vm isn't set up: Docker or the Corrosion image is missing"; exit 1; }
+done
 EDGE=$(sh_ $EDGE_VM "ip -4 -br addr show eth0 | awk '{print \$3}' | cut -d/ -f1")
 echo "edge IP: $EDGE"
 # Upgrades find releases on a server on the edge VM, which section 9 starts.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Masterminds/semver"
 	"github.com/svnix-solutions/unpack/api/pb"
+	"github.com/svnix-solutions/unpack/flatcar"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -31,6 +32,10 @@ const (
 	// oldBinary is a copy of the running unpackd. It runs the upgrade outside the daemon, and goes back in place if
 	// the new one doesn't come up.
 	oldBinary = "unpackd.old"
+	// newSysext is the downloaded system extension image on Flatcar, before it's put next to the running one.
+	newSysext = "unpack.raw.new"
+	// SysextLink is where Flatcar's systemd-sysext finds unpackd's image: a link to it in /opt/extensions/unpack.
+	SysextLink = "/etc/extensions/unpack.raw"
 
 	// staleAfter is when an upgrade that's still restarting is reported as failed: the transient unit ended without
 	// recording how, for example because the machine restarted.
@@ -45,6 +50,9 @@ type System interface {
 	Unit() (string, error)
 	// OSID returns the ID from /etc/os-release, e.g. ubuntu or flatcar.
 	OSID() string
+	// Sysext returns the system extension link unpackd's image is merged from, or "" if unpackd doesn't come from
+	// one.
+	Sysext() string
 	// BinaryVersion runs an unpackd binary to ask its version.
 	BinaryVersion(ctx context.Context, path string) (string, error)
 	// StartApply starts 'unpackd upgrade apply' with args in a transient systemd unit, without waiting for it.
@@ -194,16 +202,27 @@ func (s *Server) UpgradeDaemon(ctx context.Context, req *pb.UpgradeDaemonRequest
 	// Downloading can take a while: it isn't tied to the caller, who can follow the status.
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
-	newPath := filepath.Join(s.dir, newBinary)
-	if err = s.source.Download(dctx, target, s.arch, newPath); err != nil {
-		return fail(err)
-	}
-	got, err := s.sys.BinaryVersion(dctx, newPath)
-	if err != nil {
-		return fail(fmt.Errorf("the downloaded unpackd doesn't run here: %w", err))
-	}
-	if gv, err := semver.NewVersion(got); err != nil || !gv.Equal(target) {
-		return fail(fmt.Errorf("the downloaded unpackd says it's version %q, not %s", got, target))
+	sysext := s.sys.Sysext()
+	var extra []string
+	if sysext != "" {
+		// The image can't be run before it's merged: the apply step checks the version it answers with instead.
+		image := flatcar.SysextName(target.String(), s.arch)
+		if err = s.source.DownloadSysext(dctx, target, s.arch, filepath.Join(s.dir, newSysext)); err != nil {
+			return fail(err)
+		}
+		extra = []string{"--sysext", sysext, "--image", image}
+	} else {
+		newPath := filepath.Join(s.dir, newBinary)
+		if err = s.source.Download(dctx, target, s.arch, newPath); err != nil {
+			return fail(err)
+		}
+		got, err := s.sys.BinaryVersion(dctx, newPath)
+		if err != nil {
+			return fail(fmt.Errorf("the downloaded unpackd doesn't run here: %w", err))
+		}
+		if gv, err := semver.NewVersion(got); err != nil || !gv.Equal(target) {
+			return fail(fmt.Errorf("the downloaded unpackd says it's version %q, not %s", got, target))
+		}
 	}
 
 	exe, err := s.sys.Executable()
@@ -223,8 +242,8 @@ func (s *Server) UpgradeDaemon(ctx context.Context, req *pb.UpgradeDaemonRequest
 	if err = writeStatus(s.dir, st); err != nil {
 		return fail(err)
 	}
-	args := []string{"upgrade", "apply", "--dir", s.dir, "--unit", unit, "--target", exe,
-		"--from", s.version, "--to", target.String()}
+	args := append([]string{"upgrade", "apply", "--dir", s.dir, "--unit", unit, "--target", exe,
+		"--from", s.version, "--to", target.String()}, extra...)
 	if err = s.sys.StartApply(dctx, oldPath, args); err != nil {
 		return fail(fmt.Errorf("start the upgrade outside unpackd: %w", err))
 	}
@@ -290,14 +309,17 @@ func going(st *pb.UpgradeStatus) bool {
 
 // cannotUpgrade says why this machine can't upgrade its unpackd, or returns "" if it can.
 func (s *Server) cannotUpgrade() string {
-	if s.sys.OSID() == "flatcar" {
-		return "unpackd on Flatcar comes from a system extension: upgrade it by updating the extension"
-	}
 	exe, err := s.sys.Executable()
 	if err != nil {
 		return "can't find the running unpackd: " + err.Error()
 	}
-	if strings.HasPrefix(exe, "/usr/") && !strings.HasPrefix(exe, "/usr/local/") {
+	switch {
+	case s.sys.Sysext() != "":
+		// Flatcar: the image the link points at is replaced, not the binary.
+	case s.sys.OSID() == "flatcar":
+		return "unpackd on Flatcar must come from the unpack system extension, linked at " + SysextLink +
+			", to upgrade itself: this one doesn't"
+	case strings.HasPrefix(exe, "/usr/") && !strings.HasPrefix(exe, "/usr/local/"):
 		return fmt.Sprintf("unpackd is at %s, which belongs to the system: upgrade it the way it was installed", exe)
 	}
 	if _, err = s.sys.Unit(); err != nil {
@@ -344,6 +366,23 @@ func unitFromCgroup(sc *bufio.Scanner) (string, error) {
 		}
 	}
 	return "", errors.New("unpackd isn't running as a systemd service, so it can't restart itself")
+}
+
+// Sysext returns SysextLink on Flatcar when it links to unpackd's image in /opt/extensions/unpack and unpackd runs
+// from the merged image.
+func (o OSSystem) Sysext() string {
+	if o.OSID() != "flatcar" {
+		return ""
+	}
+	exe, err := o.Executable()
+	if err != nil || exe != "/usr/bin/unpackd" {
+		return ""
+	}
+	target, err := os.Readlink(SysextLink)
+	if err != nil || filepath.Dir(target) != "/opt/extensions/unpack" {
+		return ""
+	}
+	return SysextLink
 }
 
 func (OSSystem) OSID() string {
